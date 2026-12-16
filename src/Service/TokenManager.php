@@ -35,13 +35,6 @@ final class TokenManager
         $this->clock = $clock ?? new Clock();
     }
 
-    private static function mask(string $tokenString): string
-    {
-        $reveal = max(1, min(8, intdiv(\strlen($tokenString), 4)));
-
-        return substr($tokenString, 0, $reveal) . '…';
-    }
-
     /**
      * Creates a token for the given subject.
      *
@@ -127,7 +120,7 @@ final class TokenManager
         $token = $this->tokenRepository->findByTokenStringAndType($tokenString, $type);
 
         if ($token === null) {
-            throw new TokenNotFoundException(\sprintf('Token "%s" of type "%s" not found.', self::mask($tokenString), $type));
+            throw new TokenNotFoundException(\sprintf('Token of type "%s" not found.', $type));
         }
 
         $this->validateToken($token, $this->now());
@@ -143,22 +136,23 @@ final class TokenManager
      */
     private function validateToken(Token $token, \DateTimeImmutable $now): void
     {
-        $masked = self::mask($token->getToken());
+        // Exception messages must never disclose the token value (nor its payload): they may end up in logs.
+        $type = $token->getType();
 
         if ($token->isRevoked()) {
-            throw new TokenRevokedException(\sprintf('Token "%s" has been revoked.', $masked));
+            throw new TokenRevokedException(\sprintf('Token of type "%s" has been revoked.', $type));
         }
 
         if ($token->isExpired($now)) {
-            throw new TokenExpiredException(\sprintf('Token "%s" has expired.', $masked));
+            throw new TokenExpiredException(\sprintf('Token of type "%s" has expired.', $type));
         }
 
         if ($token->isMaxUsesReached()) {
-            throw new TokenMaxUsesReachedException(\sprintf('Token "%s" has reached its maximum number of uses.', $masked));
+            throw new TokenMaxUsesReachedException(\sprintf('Token of type "%s" has reached its maximum number of uses.', $type));
         }
 
         if ($token->isConsumed()) {
-            throw new TokenAlreadyConsumedException(\sprintf('Token "%s" has already been consumed.', $masked));
+            throw new TokenAlreadyConsumedException(\sprintf('Token of type "%s" has already been consumed.', $type));
         }
     }
 
@@ -190,34 +184,32 @@ final class TokenManager
             $token = $this->tokenRepository->findByTokenStringAndType($tokenOrString, $type);
 
             if ($token === null) {
-                throw new TokenNotFoundException(\sprintf('Token "%s" of type "%s" not found.', self::mask($tokenOrString), $type));
+                throw new TokenNotFoundException(\sprintf('Token of type "%s" not found.', $type));
             }
         }
 
         $this->validateToken($token, $now);
-
-        $tokenString = $token->getToken();
 
         if ($token->isSingleUse()) {
             $consumed = $this->tokenRepository->atomicConsumeSingleUse($token, $now);
             if (!$consumed) {
                 $this->em->refresh($token);
                 $this->validateToken($token, $now);
-                throw new TokenAlreadyConsumedException(\sprintf('Token "%s" has already been consumed.', self::mask($tokenString)));
+                throw new TokenAlreadyConsumedException(\sprintf('Token of type "%s" has already been consumed.', $token->getType()));
             }
         } elseif ($token->getMaxUses() !== null) {
             $incremented = $this->tokenRepository->atomicIncrementUseCount($token, $now);
             if (!$incremented) {
                 $this->em->refresh($token);
                 $this->validateToken($token, $now);
-                throw new TokenMaxUsesReachedException(\sprintf('Token "%s" has reached its maximum number of uses.', self::mask($tokenString)));
+                throw new TokenMaxUsesReachedException(\sprintf('Token of type "%s" has reached its maximum number of uses.', $token->getType()));
             }
         } else {
             $incremented = $this->tokenRepository->atomicIncrementUseCount($token, $now);
             if (!$incremented) {
                 $this->em->refresh($token);
                 $this->validateToken($token, $now);
-                throw new \LogicException(\sprintf('Token "%s" could not be incremented despite passing validation; the DB state may be inconsistent.', self::mask($tokenString)));
+                throw new \LogicException(\sprintf('Token of type "%s" could not be incremented despite passing validation; the DB state may be inconsistent.', $token->getType()));
             }
         }
 
@@ -245,7 +237,7 @@ final class TokenManager
         $token = $this->tokenRepository->findByTokenString($tokenString);
 
         if ($token === null) {
-            throw new TokenNotFoundException(\sprintf('Token "%s" not found.', self::mask($tokenString)));
+            throw new TokenNotFoundException('Token not found.');
         }
 
         if ($token->isRevoked()) {

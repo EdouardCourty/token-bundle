@@ -8,6 +8,7 @@ use Ecourty\TokenBundle\Entity\Token;
 use Ecourty\TokenBundle\Event\TokenConsumedEvent;
 use Ecourty\TokenBundle\Event\TokenCreatedEvent;
 use Ecourty\TokenBundle\Event\TokenRevokedEvent;
+use Ecourty\TokenBundle\Exception\AbstractTokenException;
 use Ecourty\TokenBundle\Exception\TokenAlreadyConsumedException;
 use Ecourty\TokenBundle\Exception\TokenExpiredException;
 use Ecourty\TokenBundle\Exception\TokenMaxUsesReachedException;
@@ -751,5 +752,87 @@ final class TokenManagerTest extends IntegrationTestCase
             [$valid->getId()],
             $this->ids($this->manager->findBySubject($this->user, 'share', true)),
         );
+    }
+
+    private static function assertMessageDisclosesNoTokenExcerpt(string $message, string $secret): void
+    {
+        // No excerpt of the token (any 6-character window, prefix included) may appear in the message
+        for ($i = 0, $max = \strlen($secret) - 6; $i <= $max; ++$i) {
+            self::assertStringNotContainsString(substr($secret, $i, 6), $message);
+        }
+    }
+
+    /**
+     * @param callable(): mixed $action
+     */
+    private function catchTokenException(callable $action): AbstractTokenException
+    {
+        try {
+            $action();
+        } catch (AbstractTokenException $e) {
+            return $e;
+        }
+
+        $this->fail('A token exception was expected.');
+    }
+
+    public function testExceptionMessagesDiscloseNeitherTheTokenNorThePayload(): void
+    {
+        $payload = ['secret' => 'payload-secret-value'];
+        $messages = [];
+
+        $unknown = bin2hex(random_bytes(16));
+        $e = $this->catchTokenException(fn () => $this->manager->get($unknown, 'password_reset'));
+        $this->assertInstanceOf(TokenNotFoundException::class, $e);
+        $this->assertSame('Token of type "password_reset" not found.', $e->getMessage());
+        $messages[] = [$e->getMessage(), $unknown];
+
+        $e = $this->catchTokenException(fn () => $this->manager->consume($unknown, 'password_reset'));
+        $this->assertInstanceOf(TokenNotFoundException::class, $e);
+        $messages[] = [$e->getMessage(), $unknown];
+
+        $e = $this->catchTokenException(fn () => $this->manager->revoke($unknown));
+        $this->assertInstanceOf(TokenNotFoundException::class, $e);
+        $this->assertSame('Token not found.', $e->getMessage());
+        $messages[] = [$e->getMessage(), $unknown];
+
+        $revoked = $this->manager->create('password_reset', $this->user, '+1 hour', true, null, $payload);
+        $this->manager->revoke($revoked->getToken());
+        $e = $this->catchTokenException(fn () => $this->manager->get($revoked->getToken(), 'password_reset'));
+        $this->assertInstanceOf(TokenRevokedException::class, $e);
+        $this->assertSame('Token of type "password_reset" has been revoked.', $e->getMessage());
+        $messages[] = [$e->getMessage(), $revoked->getToken()];
+
+        $expired = $this->manager->create('magic_link', $this->user, '-1 second', true, null, $payload);
+        $e = $this->catchTokenException(fn () => $this->manager->consume($expired));
+        $this->assertInstanceOf(TokenExpiredException::class, $e);
+        $this->assertSame('Token of type "magic_link" has expired.', $e->getMessage());
+        $messages[] = [$e->getMessage(), $expired->getToken()];
+
+        $consumed = $this->manager->create('email_verify', $this->user, '+1 hour', true, null, $payload);
+        $this->manager->consume($consumed);
+        $e = $this->catchTokenException(fn () => $this->manager->consume($consumed->getToken(), 'email_verify'));
+        $this->assertInstanceOf(TokenAlreadyConsumedException::class, $e);
+        $this->assertSame('Token of type "email_verify" has already been consumed.', $e->getMessage());
+        $messages[] = [$e->getMessage(), $consumed->getToken()];
+
+        $maxedOut = $this->manager->create('share', $this->user, '+1 hour', false, 1, $payload);
+        $this->manager->consume($maxedOut);
+        $e = $this->catchTokenException(fn () => $this->manager->consume($maxedOut));
+        $this->assertInstanceOf(TokenMaxUsesReachedException::class, $e);
+        $this->assertSame('Token of type "share" has reached its maximum number of uses.', $e->getMessage());
+        $messages[] = [$e->getMessage(), $maxedOut->getToken()];
+
+        // Concurrent revocation detected by the atomic UPDATE
+        $raced = $this->manager->create('share', $this->user, '+1 hour', false, 5, $payload);
+        $this->repository->revokeAllBySubject($this->user, 'share');
+        $e = $this->catchTokenException(fn () => $this->manager->consume($raced->getToken(), 'share'));
+        $this->assertInstanceOf(TokenRevokedException::class, $e);
+        $messages[] = [$e->getMessage(), $raced->getToken()];
+
+        foreach ($messages as [$message, $secret]) {
+            self::assertMessageDisclosesNoTokenExcerpt($message, $secret);
+            $this->assertStringNotContainsString('payload-secret-value', $message);
+        }
     }
 }
