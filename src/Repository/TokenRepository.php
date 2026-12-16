@@ -34,9 +34,9 @@ class TokenRepository extends ServiceEntityRepository
         return $this->findOneBy(['token' => $tokenString, 'type' => $type]);
     }
 
-    public function findValidBySubjectAndType(TokenSubjectInterface $subject, string $type, ?\DateTimeImmutable $now = null): ?Token
+    public function findValidBySubjectAndType(TokenSubjectInterface $subject, string $type): ?Token
     {
-        $now ??= $this->now();
+        $now = $this->now();
 
         /** @var Token|null $result */
         $result = $this->createQueryBuilder('t')
@@ -66,7 +66,6 @@ class TokenRepository extends ServiceEntityRepository
         TokenSubjectInterface $subject,
         ?string $type = null,
         bool $onlyValid = false,
-        ?\DateTimeImmutable $now = null,
     ): array {
         $qb = $this->createQueryBuilder('t')
             ->where('t.subjectType = :subjectType')
@@ -85,7 +84,7 @@ class TokenRepository extends ServiceEntityRepository
                 ->andWhere('t.consumedAt IS NULL')
                 ->andWhere('t.revokedAt IS NULL')
                 ->andWhere('(t.maxUses IS NULL OR t.useCount < t.maxUses)')
-                ->setParameter('now', $now ?? $this->now());
+                ->setParameter('now', $this->now());
         }
 
         /** @var list<Token> $result */
@@ -94,9 +93,9 @@ class TokenRepository extends ServiceEntityRepository
         return $result;
     }
 
-    public function revokeAllBySubject(TokenSubjectInterface $subject, ?string $type = null, ?\DateTimeImmutable $now = null): int
+    public function revokeAllBySubject(TokenSubjectInterface $subject, ?string $type = null): int
     {
-        $now ??= $this->now();
+        $now = $this->now();
 
         $qb = $this->createQueryBuilder('t')
             ->update()
@@ -120,9 +119,9 @@ class TokenRepository extends ServiceEntityRepository
     /**
      * Atomically marks a single-use token as consumed, guarding against concurrent consumption.
      */
-    public function atomicConsumeSingleUse(Token $token, ?\DateTimeImmutable $now = null): bool
+    public function atomicConsumeSingleUse(Token $token): bool
     {
-        $now ??= $this->now();
+        $now = $this->now();
 
         $result = $this->createQueryBuilder('t')
             ->update()
@@ -147,9 +146,9 @@ class TokenRepository extends ServiceEntityRepository
         return $success;
     }
 
-    public function atomicIncrementUseCount(Token $token, ?\DateTimeImmutable $now = null): bool
+    public function atomicIncrementUseCount(Token $token): bool
     {
-        $now ??= $this->now();
+        $now = $this->now();
 
         $qb = $this->createQueryBuilder('t')
             ->update()

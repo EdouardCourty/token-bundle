@@ -23,14 +23,26 @@ final class DateTimeResolverTest extends TestCase
         yield 'time only' => ['noon', '2030-06-15 12:00:00'];
         yield 'date without year' => ['July 1', '2030-07-01 00:00:00'];
         yield 'now' => ['now', '2030-06-15 10:30:00'];
+        yield 'interval with timezone abbreviation' => ['+1 hour UTC', '2030-06-15 11:30:00'];
+        yield 'now with timezone' => ['now UTC', '2030-06-15 10:30:00'];
+        yield 'keyword with timezone identifier' => ['tomorrow Europe/Paris', '2030-06-16 00:00:00 Europe/Paris'];
+        yield 'time with offset' => ['10:00 +02:00', '2030-06-15 10:00:00 +02:00'];
+        yield 'date without year with timezone' => ['July 1 Europe/Paris', '2030-07-01 00:00:00 Europe/Paris'];
     }
 
     #[DataProvider('relativeFormatsProvider')]
     public function testRelativeFormatsAreResolvedAgainstGivenNow(string $datetime, string $expected): void
     {
-        $now = new \DateTimeImmutable('2030-06-15 10:30:00');
+        $now = new \DateTimeImmutable('2030-06-15 10:30:00', new \DateTimeZone('UTC'));
 
-        $this->assertEquals(new \DateTimeImmutable($expected), DateTimeResolver::resolve($datetime, $now));
+        $this->assertEquals(new \DateTimeImmutable($expected, new \DateTimeZone('UTC')), DateTimeResolver::resolve($datetime, $now));
+    }
+
+    public function testRelativeFormatWithTimezoneIgnoresTheSystemTime(): void
+    {
+        $now = new \DateTimeImmutable('2000-01-01 12:00:00', new \DateTimeZone('UTC'));
+
+        $this->assertEquals(new \DateTimeImmutable('2000-01-01 13:00:00 UTC'), DateTimeResolver::resolve('+1 hour Europe/Paris', $now));
     }
 
     /**

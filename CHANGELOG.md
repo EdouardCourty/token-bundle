@@ -5,16 +5,18 @@ It is recommended to read this file before updating the bundle to a new version.
 
 ## v1.2.0 (2026-12-16)
 
-Backward compatible: every new argument is optional and keeps the previous behaviour by default.
+Backward compatible for callers: every new argument is optional and keeps the previous behaviour by default.
+
+> **Upgrade note (subclasses only):** the non-final `Token` entity gains optional parameters on `isExpired(?\DateTimeImmutable $now = null)`, `isValid(?\DateTimeImmutable $now = null)` and `markRevoked(?\DateTimeImmutable $at = null)`. A subclass overriding one of these methods must add the same optional parameter. `TokenRepository` keeps its 1.1.0 method signatures (it reads the clock itself; only its constructor gains an optional `$clock`).
 
 ### Added
 
 - **Clock**: `TokenManager`, `TokenRepository` and `PurgeTokensCommand` take the application clock (`Psr\Clock\ClockInterface`, the `clock` service; Symfony's global clock as fallback). Creation date, relative expiry, expiry checks, consumption (including the atomic DQL updates), revocation and purge cutoffs all come from it. `symfony/clock` is now required.
 - `Token`: optional `createdAt` constructor argument, optional `$now` argument on `isExpired()` / `isValid()`, optional date on `markRevoked()` (like `markConsumed()`). Without it they still use the system time.
+- Relative `expiresIn` / `--before` strings carrying a timezone (e.g. `+1 day Europe/Paris`) are also resolved against the clock, and every expiry date is stored as the same instant in the clock's timezone (Doctrine stores dates without timezone).
 - `TokenManager::create()`: `$expiresIn` also accepts an absolute `\DateTimeImmutable`, which must be in the future (relative to the clock), otherwise an `\InvalidArgumentException` is thrown.
 - `TokenManager::create()`, `consume()` and `revoke()`: optional `bool $flush = true` last argument. With `flush: false`, `create()` only persists the token and `revoke()` only updates the managed entity; the caller flushes. Events are dispatched right away. `consume()` writes through immediate atomic DQL `UPDATE`s and never flushes, so the flag has no effect there; `revokeAll()` stays an immediate bulk `UPDATE`.
 - `TokenManager::findBySubject(TokenSubjectInterface $subject, ?string $type = null, bool $onlyValid = false): list<Token>` (most recent first), backed by `TokenRepository::findBySubject()`.
-- Repository methods computing "now" (`findValidBySubjectAndType()`, `revokeAllBySubject()`, `atomicConsumeSingleUse()`, `atomicIncrementUseCount()`) accept an optional `?\DateTimeImmutable $now` argument.
 - README: warning about `subject_type` storing the subject FQCN (renaming the subject class requires a data migration).
 
 ### Changed

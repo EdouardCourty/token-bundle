@@ -43,7 +43,7 @@ The bundle stores tokens in a single Doctrine-managed table. A `TokenManager` se
   - `findBySubject(TokenSubjectInterface $subject, ?string $type = null, bool $onlyValid = false): list<Token>` (most recent first)
   - `resolveSubject(Token $token): ?TokenSubjectInterface`
 
-- **Clock** — every "now" (creation, relative expiry, expiry checks, consumption, revocation, purge cutoff) comes from `Psr\Clock\ClockInterface`, injected (optional constructor argument, wired to the application clock with `nullOnInvalid()`, falling back to Symfony's global `Clock`) into `TokenManager`, `TokenRepository` and `PurgeTokensCommand`. Never call `new \DateTimeImmutable()` for the current time in services. Relative date strings are resolved by the internal `Util\DateTimeResolver` (native constructor semantics, evaluated against the clock).
+- **Clock** — every "now" (creation, relative expiry, expiry checks, consumption, revocation, purge cutoff) comes from `Psr\Clock\ClockInterface`, injected (optional constructor argument, wired to the application clock with `nullOnInvalid()`, falling back to Symfony's global `Clock`) into `TokenManager`, `TokenRepository` and `PurgeTokensCommand` (they must share the same clock). Do not add parameters to existing methods of the non-final `TokenRepository` (BC for subclasses): it reads its own clock. Never call `new \DateTimeImmutable()` for the current time in services. Relative date strings are resolved by the internal `Util\DateTimeResolver` (native constructor semantics, evaluated against the clock).
 
 - **Exception messages** — must never contain the token value (nor any excerpt) nor the payload: only the token type when known.
 

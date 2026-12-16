@@ -835,4 +835,20 @@ final class TokenManagerTest extends IntegrationTestCase
             $this->assertStringNotContainsString('payload-secret-value', $message);
         }
     }
+
+    public function testRelativeExpiryWithTimezoneIsStoredAsTheSameInstant(): void
+    {
+        $token = $this->manager->create('invitation', $this->user, '+2 hours Pacific/Auckland');
+        $this->em->clear();
+
+        $found = $this->repository->findByTokenString($token->getToken());
+        $this->assertNotNull($found);
+        $this->assertSame($this->clock->now()->modify('+2 hours')->getTimestamp(), $found->getExpiresAt()->getTimestamp());
+
+        $this->clock->sleep(3600);
+        $this->assertNotNull($this->manager->findValid($this->user, 'invitation'));
+
+        $this->clock->sleep(3600);
+        $this->assertNull($this->manager->findValid($this->user, 'invitation'));
+    }
 }

@@ -75,11 +75,14 @@ final class TokenManager
                 throw new \InvalidArgumentException(\sprintf('The expiry date must be in the future, got "%s".', $expiresIn->format(\DATE_ATOM)));
             }
 
-            // Same instant, expressed in the clock's timezone like every other date of the token
-            $expiresAt = $expiresIn->setTimezone($now->getTimezone());
+            $expiresAt = $expiresIn;
         } else {
             $expiresAt = DateTimeResolver::resolve($expiresIn, $now);
         }
+
+        // Same instant, expressed in the clock's timezone like every other date of the token:
+        // Doctrine stores dates without their timezone.
+        $expiresAt = $expiresAt->setTimezone($now->getTimezone());
 
         $byteLength = max(1, (int) ceil($this->tokenLength / 2));
         $tokenString = substr(bin2hex(random_bytes($byteLength)), 0, $this->tokenLength);
@@ -192,21 +195,21 @@ final class TokenManager
         $this->validateToken($token, $now);
 
         if ($token->isSingleUse()) {
-            $consumed = $this->tokenRepository->atomicConsumeSingleUse($token, $now);
+            $consumed = $this->tokenRepository->atomicConsumeSingleUse($token);
             if (!$consumed) {
                 $this->em->refresh($token);
                 $this->validateToken($token, $now);
                 throw new TokenAlreadyConsumedException(\sprintf('Token of type "%s" has already been consumed.', $token->getType()));
             }
         } elseif ($token->getMaxUses() !== null) {
-            $incremented = $this->tokenRepository->atomicIncrementUseCount($token, $now);
+            $incremented = $this->tokenRepository->atomicIncrementUseCount($token);
             if (!$incremented) {
                 $this->em->refresh($token);
                 $this->validateToken($token, $now);
                 throw new TokenMaxUsesReachedException(\sprintf('Token of type "%s" has reached its maximum number of uses.', $token->getType()));
             }
         } else {
-            $incremented = $this->tokenRepository->atomicIncrementUseCount($token, $now);
+            $incremented = $this->tokenRepository->atomicIncrementUseCount($token);
             if (!$incremented) {
                 $this->em->refresh($token);
                 $this->validateToken($token, $now);
@@ -262,12 +265,12 @@ final class TokenManager
      */
     public function revokeAll(TokenSubjectInterface $subject, ?string $type = null): int
     {
-        return $this->tokenRepository->revokeAllBySubject($subject, $type, $this->now());
+        return $this->tokenRepository->revokeAllBySubject($subject, $type);
     }
 
     public function findValid(TokenSubjectInterface $subject, string $type): ?Token
     {
-        return $this->tokenRepository->findValidBySubjectAndType($subject, $type, $this->now());
+        return $this->tokenRepository->findValidBySubjectAndType($subject, $type);
     }
 
     /**
@@ -279,7 +282,7 @@ final class TokenManager
      */
     public function findBySubject(TokenSubjectInterface $subject, ?string $type = null, bool $onlyValid = false): array
     {
-        return $this->tokenRepository->findBySubject($subject, $type, $onlyValid, $this->now());
+        return $this->tokenRepository->findBySubject($subject, $type, $onlyValid);
     }
 
     /**

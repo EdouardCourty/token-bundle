@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Ecourty\TokenBundle\Tests\Integration\Repository;
 
 use Ecourty\TokenBundle\Entity\Token;
+use Ecourty\TokenBundle\Repository\TokenRepository;
 use Ecourty\TokenBundle\Tests\App\Entity\TestUser;
 use Ecourty\TokenBundle\Tests\Integration\IntegrationTestCase;
 
@@ -300,20 +301,16 @@ final class TokenRepositoryTest extends IntegrationTestCase
         $this->assertNull($this->repository->findValidBySubjectAndType($this->user, 'test'));
     }
 
-    public function testAtomicConsumeSingleUseUsesGivenNow(): void
+    public function testAtomicConsumeSingleUseFailsAtExpiryInstantOfTheClock(): void
     {
         $token = $this->createToken(singleUse: true, expiresIn: '+1 hour');
 
-        $this->assertFalse($this->repository->atomicConsumeSingleUse($token, $token->getExpiresAt()));
+        $this->clock->sleep(3600);
 
-        $now = $token->getExpiresAt()->modify('-1 minute');
-        $this->assertTrue($this->repository->atomicConsumeSingleUse($token, $now));
-
-        $this->em->refresh($token);
-        $this->assertEquals($now, $token->getConsumedAt());
+        $this->assertFalse($this->repository->atomicConsumeSingleUse($token));
     }
 
-    public function testAtomicConsumeSingleUseDefaultsToClock(): void
+    public function testAtomicConsumeSingleUseUsesClock(): void
     {
         $token = $this->createToken(singleUse: true, expiresIn: '+1 hour');
         $this->clock->sleep(60);
@@ -369,11 +366,23 @@ final class TokenRepositoryTest extends IntegrationTestCase
         $this->assertSame([], $this->repository->findBySubject($this->user, onlyValid: true));
     }
 
-    public function testFindBySubjectOnlyValidUsesGivenNow(): void
+    public function testFindBySubjectOnlyValidUsesClock(): void
     {
-        $token = $this->createToken(expiresIn: '+1 hour');
+        $this->createToken(expiresIn: '+1 hour');
 
-        $this->assertCount(1, $this->repository->findBySubject($this->user, onlyValid: true, now: $token->getExpiresAt()->modify('-1 second')));
-        $this->assertSame([], $this->repository->findBySubject($this->user, onlyValid: true, now: $token->getExpiresAt()));
+        $this->clock->sleep(3599);
+        $this->assertCount(1, $this->repository->findBySubject($this->user, onlyValid: true));
+
+        $this->clock->sleep(1);
+        $this->assertSame([], $this->repository->findBySubject($this->user, onlyValid: true));
+        $this->assertCount(1, $this->repository->findBySubject($this->user));
+    }
+
+    public function testRepositoryKeepsItsVersion110Signatures(): void
+    {
+        // Subclasses written for 1.1.0 must stay compatible: no parameter added to existing methods
+        foreach (['findValidBySubjectAndType' => 2, 'revokeAllBySubject' => 2, 'atomicConsumeSingleUse' => 1, 'atomicIncrementUseCount' => 1] as $method => $count) {
+            $this->assertSame($count, (new \ReflectionMethod(TokenRepository::class, $method))->getNumberOfParameters(), $method);
+        }
     }
 }

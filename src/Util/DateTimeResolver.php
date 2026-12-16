@@ -25,11 +25,16 @@ final class DateTimeResolver
         $hasDay = $parsed['day'] !== false;
         $hasTimezone = isset($parsed['zone_type']);
 
-        // Malformed strings (so that the native exception is thrown), strings defining a full date
-        // (absolute, they do not depend on "now") and strings carrying their own timezone
-        // are delegated to the native constructor.
-        if ($parsed['error_count'] > 0 || ($hasYear && $hasMonth && $hasDay) || $hasTimezone) {
+        // Malformed strings (so that the native exception is thrown) and strings defining a full date
+        // (absolute, they do not depend on "now") are delegated to the native constructor.
+        if ($parsed['error_count'] > 0 || ($hasYear && $hasMonth && $hasDay)) {
             return new \DateTimeImmutable($datetime);
+        }
+
+        // modify() ignores a timezone given in the string: apply it to "now" first. The native
+        // constructor is only used to extract that timezone, its date is discarded.
+        if ($hasTimezone) {
+            $now = $now->setTimezone((new \DateTimeImmutable($datetime))->getTimezone());
         }
 
         $resolved = $now->modify($datetime);
