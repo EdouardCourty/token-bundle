@@ -18,12 +18,6 @@ return static function (ContainerConfigurator $container): void {
         ],
     ];
 
-    // PHP 8.4+ supports native lazy objects; required on Symfony 8 where
-    // var-exporter dropped ProxyHelper::generateLazyGhost() (the legacy fallback).
-    if (\PHP_VERSION_ID >= 80400) {
-        $ormConfig['enable_native_lazy_objects'] = true;
-    }
-
     $container->extension('doctrine', [
         'dbal' => [
             'driver' => 'pdo_sqlite',

@@ -5,9 +5,13 @@ It is recommended to read this file before updating the bundle to a new version.
 
 ## v1.2.0 (2026-12-16)
 
-Backward compatible for callers: every new argument is optional and keeps the previous behaviour by default.
+Apart from the dropped platform support below, backward compatible for callers: every new argument is optional and keeps the previous behaviour by default.
 
 > **Upgrade note (subclasses only):** the non-final `Token` entity gains optional parameters on `isExpired(?\DateTimeImmutable $now = null)`, `isValid(?\DateTimeImmutable $now = null)` and `markRevoked(?\DateTimeImmutable $at = null)`. A subclass overriding one of these methods must add the same optional parameter. `TokenRepository` keeps its 1.1.0 method signatures (it reads the clock itself; only its constructor gains an optional `$clock`).
+
+### Removed
+
+- **Dropped support for `doctrine/doctrine-bundle` 2.x and PHP < 8.4.** The bundle now requires PHP >= 8.4, `doctrine/doctrine-bundle` ^3.0 and `doctrine/orm` ^3.4.4. It relies on Doctrine native lazy objects, always enabled by DoctrineBundle 3, so that `subject_type` stores the real entity class of a lazily loaded subject (never a legacy `Proxies\__CG__\...` proxy class). Projects on DoctrineBundle 2 stay on 1.1.x: Composer will not resolve 1.2 for them.
 
 ### Added
 

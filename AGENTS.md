@@ -45,6 +45,8 @@ The bundle stores tokens in a single Doctrine-managed table. A `TokenManager` se
 
 - **Clock** — every "now" (creation, relative expiry, expiry checks, consumption, revocation, purge cutoff) comes from `Psr\Clock\ClockInterface`, injected (optional constructor argument, wired to the application clock with `nullOnInvalid()`, falling back to Symfony's global `Clock`) into `TokenManager`, `TokenRepository` and `PurgeTokensCommand` (they must share the same clock). Do not add parameters to existing methods of the non-final `TokenRepository` (BC for subclasses): it reads its own clock. Never call `new \DateTimeImmutable()` for the current time in services. Relative date strings are resolved by the internal `Util\DateTimeResolver` (native constructor semantics, evaluated against the clock).
 
+- **Requirements** — PHP >= 8.4, DoctrineBundle ^3.0 and ORM ^3.4.4. The bundle relies on Doctrine native lazy objects (always on with DoctrineBundle 3) so that `$subject::class` is the real entity class stored in `subject_type`: do not add proxy-class handling.
+
 - **Exception messages** — must never contain the token value (nor any excerpt) nor the payload: only the token type when known.
 
 - **`#[\SensitiveParameter]`** — every parameter receiving a raw token value, a payload, or a `Request` carrying the token must be marked with it (redacted from stack traces). `tests/Unit/Security/SensitiveParameterTest.php` lists them: add new ones there.
@@ -154,7 +156,7 @@ tests/
       services.php             # DI defaults only (no compiler pass, no public overrides)
       packages/
         framework.php
-        doctrine.php           # SQLite in-memory + native lazy objects
+        doctrine.php           # SQLite in-memory (native lazy objects are always on with DoctrineBundle 3)
       routes.php
   Unit/
     Attribute/RequiresTokenTest.php

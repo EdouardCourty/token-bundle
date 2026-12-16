@@ -31,9 +31,12 @@ A Symfony bundle for managing secure, typed, and revocable tokens attached to an
 
 ## Requirements
 
-- PHP **≥ 8.3**
+- PHP **≥ 8.4**
 - Symfony **≥ 7.0**
-- Doctrine ORM **≥ 3.0**
+- DoctrineBundle **≥ 3.0** (`doctrine/doctrine-bundle`)
+- Doctrine ORM **≥ 3.4.4**
+
+The bundle relies on Doctrine **native lazy objects**, always enabled by DoctrineBundle 3: a lazily loaded entity is an instance of its real class (no `Proxies\__CG__\...` proxy class), so the `subject_type` column stores the real entity class of the subject and lookups by subject (`findValid()`, `findBySubject()`, `revokeAll()`) match it. Projects still on DoctrineBundle 2.x must stay on version 1.1.x of this bundle.
 
 ---
 
