@@ -15,7 +15,7 @@ Apart from the dropped platform support below, backward compatible for callers: 
 
 ### Added
 
-- **Clock**: `TokenManager`, `TokenRepository` and `PurgeTokensCommand` take the application clock (`Psr\Clock\ClockInterface`, the `clock` service; Symfony's global clock as fallback). Creation date, relative expiry, expiry checks, consumption (including the atomic DQL updates), revocation and purge cutoffs all come from it. `symfony/clock` is now required.
+- **Clock**: `TokenManager`, `TokenRepository` and `PurgeTokensCommand` take the application clock (`Psr\Clock\ClockInterface`, the `clock` service; Symfony's global clock as fallback). Creation date, relative expiry, expiry checks, consumption (including the atomic DQL updates), revocation and purge cutoffs all come from it. `symfony/clock` (^7.1|^8.0) is now required.
 - `Token`: optional `createdAt` constructor argument, optional `$now` argument on `isExpired()` / `isValid()`, optional date on `markRevoked()` (like `markConsumed()`). Without it they still use the system time.
 - Relative `expiresIn` / `--before` strings carrying a timezone (e.g. `+1 day Europe/Paris`) are also resolved against the clock, and every expiry date is stored as the same instant in the clock's timezone (Doctrine stores dates without timezone).
 - `TokenManager::create()`: `$expiresIn` also accepts an absolute `\DateTimeImmutable`, which must be in the future (relative to the clock), otherwise an `\InvalidArgumentException` is thrown.

@@ -105,7 +105,7 @@ token:
 
 The bundle never reads the system time directly: every "now" (creation date, expiry computed from a relative `expiresIn`, expiry checks, consumption and revocation dates, purge cutoff) comes from the application clock, the `Psr\Clock\ClockInterface` service (`clock`) provided by Symfony with [`symfony/clock`](https://symfony.com/doc/current/components/clock.html). When no such service exists, Symfony's global clock is used. If you instantiate `TokenManager` and `TokenRepository` yourself, give them the same clock.
 
-Freezing or moving time in your tests therefore applies to tokens too:
+Freezing or moving time in your tests therefore applies to tokens too (`ClockSensitiveTrait` restores the clock after each test):
 
 ```php
 use Symfony\Component\Clock\Test\ClockSensitiveTrait;

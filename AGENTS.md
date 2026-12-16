@@ -192,7 +192,7 @@ Instead, **instantiate bundle services directly in integration tests**:
 - `EntityManagerInterface` and `ManagerRegistry` are public Doctrine services — get them from the container.
 - `TokenRepository` is constructed with `ManagerRegistry` directly.
 - `TokenManager` is instantiated with its dependencies, using a dedicated `EventDispatcher` instance so tests can track dispatched events.
-- Time-dependent behaviour is tested with `Symfony\Component\Clock\MockClock` (`$this->clock` in `IntegrationTestCase`, passed to the repository and the manager), or with `ClockSensitiveTrait::mockTime()` for services wired by the container.
+- Time-dependent behaviour is tested with `Symfony\Component\Clock\MockClock` (`$this->clock` in `IntegrationTestCase`, passed to the repository and the manager), or, for services wired by the container (which follow the global clock), with `Clock::set(new MockClock(...))` restored by `Clock::set(new NativeClock())` in `tearDown()` (see `PurgeTokensCommandTest`).
 
 This mirrors exactly how a real application wires these services via DI.
 
