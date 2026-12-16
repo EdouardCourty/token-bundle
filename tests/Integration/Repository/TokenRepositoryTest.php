@@ -170,6 +170,30 @@ final class TokenRepositoryTest extends IntegrationTestCase
         $this->assertSame(1, $this->repository->count([]));
     }
 
+    public function testPurgeAndCountWithCutoffKeepRecentlyConsumedOrRevokedTokens(): void
+    {
+        $oldConsumed = $this->createToken();
+        $oldConsumed->markConsumed($this->clock->now()->modify('-40 days'));
+        $recentConsumed = $this->createToken();
+        $recentConsumed->markConsumed($this->clock->now()->modify('-10 days'));
+        $oldRevoked = $this->createToken();
+        $oldRevoked->markRevoked($this->clock->now()->modify('-40 days'));
+        $recentRevoked = $this->createToken();
+        $recentRevoked->markRevoked($this->clock->now()->modify('-10 days'));
+        $this->createToken(expiresIn: '-40 days');
+        $this->createToken(expiresIn: '-10 days');
+        $this->em->flush();
+
+        $cutoff = $this->clock->now()->modify('-1 month');
+
+        $this->assertSame(3, $this->repository->countStaleTokens(before: $cutoff));
+        $this->assertSame(3, $this->repository->purgeStaleTokens(before: $cutoff));
+        $this->assertSame(3, $this->repository->count([]));
+        // Without a cutoff, every consumed, revoked or expired token goes
+        $this->assertSame(3, $this->repository->purgeStaleTokens());
+        $this->assertSame(0, $this->repository->count([]));
+    }
+
     public function testPurgeWithTypeFilter(): void
     {
         $this->createToken(type: 'reset', expiresIn: '-1 second');

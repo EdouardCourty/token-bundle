@@ -186,7 +186,7 @@ class TokenRepository extends ServiceEntityRepository
 
         $qb = $this->createQueryBuilder('t')
             ->select('COUNT(t.id)')
-            ->where('t.expiresAt <= :cutoff OR t.consumedAt IS NOT NULL OR t.revokedAt IS NOT NULL')
+            ->where('t.expiresAt <= :cutoff OR t.consumedAt <= :cutoff OR t.revokedAt <= :cutoff')
             ->setParameter('cutoff', $cutoff);
 
         if ($type !== null) {
@@ -202,7 +202,7 @@ class TokenRepository extends ServiceEntityRepository
 
         $qb = $this->createQueryBuilder('t')
             ->delete()
-            ->where('t.expiresAt <= :cutoff OR t.consumedAt IS NOT NULL OR t.revokedAt IS NOT NULL')
+            ->where('t.expiresAt <= :cutoff OR t.consumedAt <= :cutoff OR t.revokedAt <= :cutoff')
             ->setParameter('cutoff', $cutoff);
 
         if ($type !== null) {

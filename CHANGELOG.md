@@ -3,6 +3,12 @@
 This file contains information about every addition, update and deletion in the `ecourty/token-bundle` bundle.  
 It is recommended to read this file before updating the bundle to a new version.
 
+## v1.3.0 (2026-12-16)
+
+### Changed
+
+- **`token:purge --before` now also applies to consumed and revoked tokens.** `TokenRepository::purgeStaleTokens()` and `countStaleTokens()` purge a token when its expiry, consumption or revocation date is before the cutoff. Previously, consumed and revoked tokens were always purged, whatever the cutoff, so their history could not be kept. Without `--before` (or `$before`), the cutoff is still "now" and the result is unchanged. With `--before`, consumed or revoked tokens more recent than the cutoff are now kept: a scheduled purge such as `token:purge --before="-30 days"` keeps 30 days of history.
+
 ## v1.2.0 (2026-12-16)
 
 Apart from the dropped platform support below, backward compatible for callers: every new argument is optional and keeps the previous behaviour by default.
