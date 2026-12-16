@@ -518,10 +518,12 @@ php bin/console token:purge --dry-run
 # Purge only tokens of a specific type
 php bin/console token:purge --type=password_reset
 
-# Only purge tokens that expired before a given date
+# Keep recent history: only purge tokens that expired, were consumed or were revoked before a given date
 php bin/console token:purge --before="2026-01-01"
 php bin/console token:purge --before="-30 days"
 ```
+
+`--before` applies to the expiry, consumption and revocation dates alike: with `--before="-30 days"`, a token consumed or revoked 10 days ago is kept, even if it has not expired yet. Without `--before`, every expired, consumed or revoked token is purged.
 
 The default cutoff ("now") and relative `--before` values are computed from the [clock](#clock).
 

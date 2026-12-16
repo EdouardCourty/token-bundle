@@ -50,6 +50,8 @@ final class PurgeTokensCommandTest extends IntegrationTestCase
         string $expiresIn = '+1 hour',
         bool $revoked = false,
         bool $consumed = false,
+        ?string $revokedAt = null,
+        ?string $consumedAt = null,
     ): Token {
         $token = new Token(
             type: $type,
@@ -59,12 +61,12 @@ final class PurgeTokensCommandTest extends IntegrationTestCase
             expiresAt: new \DateTimeImmutable($expiresIn),
         );
 
-        if ($revoked) {
-            $token->markRevoked();
+        if ($revoked || $revokedAt !== null) {
+            $token->markRevoked($revokedAt !== null ? new \DateTimeImmutable($revokedAt) : null);
         }
 
-        if ($consumed) {
-            $token->markConsumed();
+        if ($consumed || $consumedAt !== null) {
+            $token->markConsumed($consumedAt !== null ? new \DateTimeImmutable($consumedAt) : null);
         }
 
         $this->em->persist($token);
@@ -132,19 +134,37 @@ final class PurgeTokensCommandTest extends IntegrationTestCase
         $this->createToken(expiresIn: '-2 days');
         // expired 1 hour ago → should NOT be purged with --before=yesterday
         $this->createToken(expiresIn: '-1 hour');
-        // consumed (always purged regardless of --before)
-        $this->createToken(consumed: true);
 
         $tester = new CommandTester($this->application->find('token:purge'));
         $tester->execute(['--before' => 'yesterday']);
 
         $this->assertSame(0, $tester->getStatusCode());
-        // 2 purged: expired 2 days ago + consumed token
-        $this->assertStringContainsString('2 token(s) purged', $tester->getDisplay());
+        $this->assertStringContainsString('1 token(s) purged', $tester->getDisplay());
 
         // The token expired 1 hour ago should still be in the database
         $remaining = $this->em->getRepository(Token::class)->count([]);
         $this->assertSame(1, $remaining);
+    }
+
+    public function testPurgeWithBeforeKeepsRecentlyConsumedAndRevokedTokens(): void
+    {
+        // Still valid by date: only their consumption or revocation date decides
+        $this->createToken(expiresIn: '+1 year', consumedAt: '-40 days');
+        $this->createToken(expiresIn: '+1 year', revokedAt: '-40 days');
+        $keptConsumed = $this->createToken(expiresIn: '+1 year', consumedAt: '-10 days');
+        $keptRevoked = $this->createToken(expiresIn: '+1 year', revokedAt: '-10 days');
+
+        $tester = new CommandTester($this->application->find('token:purge'));
+        $tester->execute(['--before' => '-1 month']);
+
+        $this->assertSame(0, $tester->getStatusCode());
+        $this->assertStringContainsString('2 token(s) purged', $tester->getDisplay());
+
+        $remaining = $this->em->getRepository(Token::class)->findAll();
+        $this->assertEqualsCanonicalizing(
+            [$keptConsumed->getId(), $keptRevoked->getId()],
+            array_map(static fn (Token $token): int => $token->getId(), $remaining),
+        );
     }
 
     public function testPurgeWithInvalidBeforeDate(): void

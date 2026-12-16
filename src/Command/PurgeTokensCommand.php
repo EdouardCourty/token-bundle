@@ -36,7 +36,7 @@ final class PurgeTokensCommand extends Command
         $this
             ->addOption('dry-run', null, InputOption::VALUE_NONE, 'Preview how many tokens would be purged without actually deleting them.')
             ->addOption('type', null, InputOption::VALUE_REQUIRED, 'Only purge tokens of a specific type.')
-            ->addOption('before', null, InputOption::VALUE_REQUIRED, 'Only purge tokens whose expiry date is before this date (e.g. "2026-01-01", "-30 days"). Consumed and revoked tokens are always purged regardless. Defaults to now.');
+            ->addOption('before', null, InputOption::VALUE_REQUIRED, 'Only purge tokens that expired, were consumed or were revoked before this date (e.g. "2026-01-01", "-30 days"), to keep recent history. Defaults to now.');
     }
 
     protected function execute(InputInterface $input, OutputInterface $output): int
