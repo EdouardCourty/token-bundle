@@ -28,6 +28,29 @@ Apart from the dropped platform support below, backward compatible for callers: 
 - **Security**: parameters receiving a raw token value, a payload or the request carrying the token (`TokenManager::create()` payload, `get()`, `consume()`, `revoke()`, `TokenRepository::findByTokenString()` / `findByTokenStringAndType()`, the `Token` constructor, `TokenResolverInterface::resolve()` and the built-in resolvers) are marked `#[\SensitiveParameter]`, so they are redacted from stack traces. Custom resolvers should mark their `$request` parameter too.
 - **Security**: exception messages no longer contain any excerpt of the token value (the masked prefix is gone) nor the payload; they only mention the token type when known. Code matching on the former messages (e.g. `Token "abcd…" has expired.`, now `Token of type "password_reset" has expired.`) must be updated.
 
+## v1.1.0 (2026-11-04)
+
+### Added
+
+- `token.table_name` configuration option (default: `tokens`), applied to the `Token` entity through a Doctrine `loadClassMetadata` listener.
+
+### Changed
+
+- Tooling update (PHPStan, PHP-CS-Fixer, CI actions).
+
+## v1.0.0 (2026-05-10)
+
+First stable release.
+
+### Added
+
+- `TokenManager` retrieval methods for tokens and their subject.
+- Symfony 8 and `doctrine/doctrine-bundle` ^3.0 support (`AutowireLocator` instead of `TaggedLocator`, native lazy objects enabled when PHP supports them).
+
+### Fixed
+
+- Entities are refreshed after the atomic consumption updates, and race conditions raise accurate exceptions.
+
 ## v0.1.0
 
 Initial release.
