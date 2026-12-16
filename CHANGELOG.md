@@ -19,6 +19,7 @@ Backward compatible: every new argument is optional and keeps the previous behav
 
 ### Changed
 
+- **Security**: parameters receiving a raw token value, a payload or the request carrying the token (`TokenManager::create()` payload, `get()`, `consume()`, `revoke()`, `TokenRepository::findByTokenString()` / `findByTokenStringAndType()`, the `Token` constructor, `TokenResolverInterface::resolve()` and the built-in resolvers) are marked `#[\SensitiveParameter]`, so they are redacted from stack traces. Custom resolvers should mark their `$request` parameter too.
 - **Security**: exception messages no longer contain any excerpt of the token value (the masked prefix is gone) nor the payload; they only mention the token type when known. Code matching on the former messages (e.g. `Token "abcd…" has expired.`, now `Token of type "password_reset" has expired.`) must be updated.
 
 ## v0.1.0

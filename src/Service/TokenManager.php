@@ -56,6 +56,7 @@ final class TokenManager
         string|\DateTimeImmutable $expiresIn,
         bool $singleUse = false,
         ?int $maxUses = null,
+        #[\SensitiveParameter]
         ?array $payload = null,
         bool $flush = true,
     ): Token {
@@ -115,7 +116,7 @@ final class TokenManager
      * @throws TokenAlreadyConsumedException if the token has already been consumed
      * @throws TokenMaxUsesReachedException  if the token has reached its maximum number of uses
      */
-    public function get(string $tokenString, string $type): Token
+    public function get(#[\SensitiveParameter] string $tokenString, string $type): Token
     {
         $token = $this->tokenRepository->findByTokenStringAndType($tokenString, $type);
 
@@ -170,7 +171,7 @@ final class TokenManager
      * @throws TokenAlreadyConsumedException if the token has already been consumed
      * @throws TokenMaxUsesReachedException  if the token has reached its maximum number of uses
      */
-    public function consume(string|Token $tokenOrString, ?string $type = null, bool $flush = true): Token
+    public function consume(#[\SensitiveParameter] string|Token $tokenOrString, ?string $type = null, bool $flush = true): Token
     {
         $now = $this->now();
 
@@ -232,7 +233,7 @@ final class TokenManager
      *
      * @throws TokenNotFoundException if the token does not exist
      */
-    public function revoke(string $tokenString, bool $flush = true): void
+    public function revoke(#[\SensitiveParameter] string $tokenString, bool $flush = true): void
     {
         $token = $this->tokenRepository->findByTokenString($tokenString);
 

@@ -14,7 +14,7 @@ use Symfony\Component\HttpFoundation\Request;
  */
 final class HeaderTokenResolver implements TokenResolverInterface
 {
-    public function resolve(Request $request): ?string
+    public function resolve(#[\SensitiveParameter] Request $request): ?string
     {
         $value = $request->headers->get('X-Token');
 

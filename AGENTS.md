@@ -47,6 +47,8 @@ The bundle stores tokens in a single Doctrine-managed table. A `TokenManager` se
 
 - **Exception messages** — must never contain the token value (nor any excerpt) nor the payload: only the token type when known.
 
+- **`#[\SensitiveParameter]`** — every parameter receiving a raw token value, a payload, or a `Request` carrying the token must be marked with it (redacted from stack traces). `tests/Unit/Security/SensitiveParameterTest.php` lists them: add new ones there.
+
 - **Events** (dispatched via Symfony EventDispatcher):
   - `TokenCreatedEvent`
   - `TokenConsumedEvent`
@@ -160,6 +162,7 @@ tests/
     Event/TokenAccessDeniedEventTest.php
     DependencyInjection/ConfigurationTest.php
     Doctrine/TokenTableNameListenerTest.php
+    Security/SensitiveParameterTest.php
     Util/DateTimeResolverTest.php
   Integration/
     IntegrationTestCase.php    # Base class: boot kernel, MockClock, wire TokenRepository directly, create schema, teardown

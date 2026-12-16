@@ -78,7 +78,7 @@ php bin/console doctrine:migrations:migrate
 - **Event-driven** — hook into `TokenCreatedEvent`, `TokenConsumedEvent`, `TokenRevokedEvent`
 - **Purge command** — `token:purge` to clean up expired, consumed, and revoked tokens
 - **Race-safe** — atomic increment for multi-use tokens prevents overconsumption
-- **No secret in errors** — exception messages never contain the token value nor its payload
+- **No secret in errors** — exception messages never contain the token value nor its payload, and token values / payloads are redacted from stack traces (`#[\SensitiveParameter]`)
 
 ---
 
@@ -399,7 +399,7 @@ use Symfony\Component\HttpFoundation\Request;
 
 class BearerTokenResolver implements TokenResolverInterface
 {
-    public function resolve(Request $request): ?string
+    public function resolve(#[\SensitiveParameter] Request $request): ?string
     {
         $header = $request->headers->get('Authorization');
         if ($header !== null && str_starts_with($header, 'Bearer ')) {
@@ -494,6 +494,12 @@ All exceptions extend `AbstractTokenException` (`RuntimeException`):
 | `TokenAccessDeniedException`    | Token check failed on a `#[RequiresToken]` route     |
 
 Exception messages never contain the token value, nor any excerpt of it, nor its payload: they only mention the token type when it is known (e.g. `Token of type "password_reset" has expired.`), so they are safe to log.
+
+Every parameter receiving a raw token value, a payload, or the request carrying the token (`TokenManager::create()` payload, `get()`, `consume()`, `revoke()`, `TokenRepository::findByTokenString*()`, the `Token` constructor, the built-in resolvers) is marked with PHP's native `#[\SensitiveParameter]` attribute: in stack traces (when `zend.exception_ignore_args` is off), its value is replaced by a `\SensitiveParameterValue`, so it does not leak into logs or error trackers. Mark the `Request $request` parameter of your own `TokenResolverInterface` implementations the same way, as attributes are not inherited from the interface:
+
+```php
+public function resolve(#[\SensitiveParameter] Request $request): ?string
+```
 
 ---
 

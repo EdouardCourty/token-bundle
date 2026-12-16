@@ -62,12 +62,14 @@ class Token
      */
     public function __construct(
         string $type,
+        #[\SensitiveParameter]
         string $token,
         string $subjectType,
         string $subjectId,
         \DateTimeImmutable $expiresAt,
         bool $singleUse = false,
         ?int $maxUses = null,
+        #[\SensitiveParameter]
         ?array $payload = null,
         ?\DateTimeImmutable $createdAt = null,
     ) {

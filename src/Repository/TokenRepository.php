@@ -24,12 +24,12 @@ class TokenRepository extends ServiceEntityRepository
         $this->clock = $clock ?? new Clock();
     }
 
-    public function findByTokenString(string $tokenString): ?Token
+    public function findByTokenString(#[\SensitiveParameter] string $tokenString): ?Token
     {
         return $this->findOneBy(['token' => $tokenString]);
     }
 
-    public function findByTokenStringAndType(string $tokenString, string $type): ?Token
+    public function findByTokenStringAndType(#[\SensitiveParameter] string $tokenString, string $type): ?Token
     {
         return $this->findOneBy(['token' => $tokenString, 'type' => $type]);
     }
