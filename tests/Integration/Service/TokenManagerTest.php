@@ -532,4 +532,63 @@ final class TokenManagerTest extends IntegrationTestCase
 
         $this->assertEquals($now, $token->getRevokedAt());
     }
+
+    public function testCreateWithAbsoluteExpiryDate(): void
+    {
+        $expiresAt = $this->clock->now()->modify('+3 days 14:00');
+
+        $token = $this->manager->create('invitation', $this->user, $expiresAt);
+        $this->em->refresh($token);
+
+        $this->assertEquals($expiresAt, $token->getExpiresAt());
+        $this->assertEquals($this->clock->now(), $token->getCreatedAt());
+    }
+
+    public function testCreateWithAbsoluteExpiryDateOneSecondAheadIsAccepted(): void
+    {
+        $token = $this->manager->create('invitation', $this->user, $this->clock->now()->modify('+1 second'));
+
+        $this->assertTrue($token->isValid($this->clock->now()));
+    }
+
+    public function testCreateRejectsAbsoluteExpiryDateEqualToNow(): void
+    {
+        $this->expectException(\InvalidArgumentException::class);
+        $this->expectExceptionMessage('The expiry date must be in the future');
+
+        $this->manager->create('invitation', $this->user, $this->clock->now());
+    }
+
+    public function testCreateRejectsAbsoluteExpiryDateInThePast(): void
+    {
+        try {
+            $this->manager->create('invitation', $this->user, $this->clock->now()->modify('-1 day'));
+            $this->fail('An absolute expiry date in the past must be rejected.');
+        } catch (\InvalidArgumentException) {
+        }
+
+        $this->assertSame(0, $this->repository->count([]));
+        $this->assertSame([], $this->dispatchedEvents);
+    }
+
+    public function testAbsoluteExpiryDateIsCheckedAgainstTheClock(): void
+    {
+        // In the future for the system time, but in the past for the clock
+        $this->clock->modify('+1 year');
+
+        $this->expectException(\InvalidArgumentException::class);
+        $this->manager->create('invitation', $this->user, new \DateTimeImmutable('+1 day'));
+    }
+
+    public function testAbsoluteExpiryDateInAnotherTimezoneKeepsTheSameInstant(): void
+    {
+        $expiresAt = $this->clock->now()->modify('+2 hours')->setTimezone(new \DateTimeZone('Pacific/Auckland'));
+
+        $token = $this->manager->create('invitation', $this->user, $expiresAt);
+        $this->em->clear();
+
+        $found = $this->repository->findByTokenString($token->getToken());
+        $this->assertNotNull($found);
+        $this->assertSame($expiresAt->getTimestamp(), $found->getExpiresAt()->getTimestamp());
+    }
 }

@@ -43,12 +43,19 @@ final class TokenManager
     }
 
     /**
+     * Creates a token for the given subject.
+     *
+     * $expiresIn is either a relative date string (e.g. "+1 hour"), resolved against the clock,
+     * or an absolute expiry date, which must be in the future.
+     *
      * @param array<string, mixed>|null $payload
+     *
+     * @throws \InvalidArgumentException if the options are inconsistent or the absolute expiry date is not in the future
      */
     public function create(
         string $type,
         TokenSubjectInterface $subject,
-        string $expiresIn,
+        string|\DateTimeImmutable $expiresIn,
         bool $singleUse = false,
         ?int $maxUses = null,
         ?array $payload = null,
@@ -61,11 +68,21 @@ final class TokenManager
             throw new \InvalidArgumentException('Cannot set both singleUse and maxUses. A single-use token is inherently limited to one use.');
         }
 
+        $now = $this->now();
+
+        if ($expiresIn instanceof \DateTimeImmutable) {
+            if ($expiresIn <= $now) {
+                throw new \InvalidArgumentException(\sprintf('The expiry date must be in the future, got "%s".', $expiresIn->format(\DATE_ATOM)));
+            }
+
+            // Same instant, expressed in the clock's timezone like every other date of the token
+            $expiresAt = $expiresIn->setTimezone($now->getTimezone());
+        } else {
+            $expiresAt = DateTimeResolver::resolve($expiresIn, $now);
+        }
+
         $byteLength = max(1, (int) ceil($this->tokenLength / 2));
         $tokenString = substr(bin2hex(random_bytes($byteLength)), 0, $this->tokenLength);
-
-        $now = $this->now();
-        $expiresAt = DateTimeResolver::resolve($expiresIn, $now);
 
         $token = new Token(
             type: $type,
