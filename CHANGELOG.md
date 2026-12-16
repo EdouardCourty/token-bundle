@@ -3,6 +3,24 @@
 This file contains information about every addition, update and deletion in the `ecourty/token-bundle` bundle.  
 It is recommended to read this file before updating the bundle to a new version.
 
+## v1.2.0 (2026-12-16)
+
+Backward compatible: every new argument is optional and keeps the previous behaviour by default.
+
+### Added
+
+- **Clock**: `TokenManager`, `TokenRepository` and `PurgeTokensCommand` take the application clock (`Psr\Clock\ClockInterface`, the `clock` service; Symfony's global clock as fallback). Creation date, relative expiry, expiry checks, consumption (including the atomic DQL updates), revocation and purge cutoffs all come from it. `symfony/clock` is now required.
+- `Token`: optional `createdAt` constructor argument, optional `$now` argument on `isExpired()` / `isValid()`, optional date on `markRevoked()` (like `markConsumed()`). Without it they still use the system time.
+- `TokenManager::create()`: `$expiresIn` also accepts an absolute `\DateTimeImmutable`, which must be in the future (relative to the clock), otherwise an `\InvalidArgumentException` is thrown.
+- `TokenManager::create()`, `consume()` and `revoke()`: optional `bool $flush = true` last argument. With `flush: false`, `create()` only persists the token and `revoke()` only updates the managed entity; the caller flushes. Events are dispatched right away. `consume()` writes through immediate atomic DQL `UPDATE`s and never flushes, so the flag has no effect there; `revokeAll()` stays an immediate bulk `UPDATE`.
+- `TokenManager::findBySubject(TokenSubjectInterface $subject, ?string $type = null, bool $onlyValid = false): list<Token>` (most recent first), backed by `TokenRepository::findBySubject()`.
+- Repository methods computing "now" (`findValidBySubjectAndType()`, `revokeAllBySubject()`, `atomicConsumeSingleUse()`, `atomicIncrementUseCount()`) accept an optional `?\DateTimeImmutable $now` argument.
+- README: warning about `subject_type` storing the subject FQCN (renaming the subject class requires a data migration).
+
+### Changed
+
+- **Security**: exception messages no longer contain any excerpt of the token value (the masked prefix is gone) nor the payload; they only mention the token type when known. Code matching on the former messages (e.g. `Token "abcd…" has expired.`, now `Token of type "password_reset" has expired.`) must be updated.
+
 ## v0.1.0
 
 Initial release.
