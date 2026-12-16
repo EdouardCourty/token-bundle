@@ -59,6 +59,41 @@ class TokenRepository extends ServiceEntityRepository
         return $result;
     }
 
+    /**
+     * @return list<Token> ordered from the most recently created
+     */
+    public function findBySubject(
+        TokenSubjectInterface $subject,
+        ?string $type = null,
+        bool $onlyValid = false,
+        ?\DateTimeImmutable $now = null,
+    ): array {
+        $qb = $this->createQueryBuilder('t')
+            ->where('t.subjectType = :subjectType')
+            ->andWhere('t.subjectId = :subjectId')
+            ->setParameter('subjectType', $subject::class)
+            ->setParameter('subjectId', $subject->getTokenSubjectId())
+            ->orderBy('t.createdAt', 'DESC')
+            ->addOrderBy('t.id', 'DESC');
+
+        if ($type !== null) {
+            $qb->andWhere('t.type = :type')->setParameter('type', $type);
+        }
+
+        if ($onlyValid) {
+            $qb->andWhere('t.expiresAt > :now')
+                ->andWhere('t.consumedAt IS NULL')
+                ->andWhere('t.revokedAt IS NULL')
+                ->andWhere('(t.maxUses IS NULL OR t.useCount < t.maxUses)')
+                ->setParameter('now', $now ?? $this->now());
+        }
+
+        /** @var list<Token> $result */
+        $result = $qb->getQuery()->getResult();
+
+        return $result;
+    }
+
     public function revokeAllBySubject(TokenSubjectInterface $subject, ?string $type = null, ?\DateTimeImmutable $now = null): int
     {
         $now ??= $this->now();

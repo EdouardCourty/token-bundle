@@ -357,4 +357,23 @@ final class TokenRepositoryTest extends IntegrationTestCase
         $this->assertSame(1, $this->repository->purgeStaleTokens());
         $this->assertSame(1, $this->repository->count([]));
     }
+
+    public function testFindBySubjectOnlyValidExcludesMaxUsesReached(): void
+    {
+        $token = $this->createToken(maxUses: 2);
+        $token->incrementUseCount();
+        $token->incrementUseCount();
+        $this->em->flush();
+
+        $this->assertCount(1, $this->repository->findBySubject($this->user));
+        $this->assertSame([], $this->repository->findBySubject($this->user, onlyValid: true));
+    }
+
+    public function testFindBySubjectOnlyValidUsesGivenNow(): void
+    {
+        $token = $this->createToken(expiresIn: '+1 hour');
+
+        $this->assertCount(1, $this->repository->findBySubject($this->user, onlyValid: true, now: $token->getExpiresAt()->modify('-1 second')));
+        $this->assertSame([], $this->repository->findBySubject($this->user, onlyValid: true, now: $token->getExpiresAt()));
+    }
 }

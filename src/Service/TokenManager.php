@@ -278,6 +278,18 @@ final class TokenManager
     }
 
     /**
+     * Returns the tokens of a subject, most recently created first, optionally filtered by type.
+     * With $onlyValid, only tokens that are neither expired, consumed, revoked nor at their maximum
+     * number of uses (relative to the clock) are returned.
+     *
+     * @return list<Token>
+     */
+    public function findBySubject(TokenSubjectInterface $subject, ?string $type = null, bool $onlyValid = false): array
+    {
+        return $this->tokenRepository->findBySubject($subject, $type, $onlyValid, $this->now());
+    }
+
+    /**
      * Resolves the subject entity from a token using Doctrine.
      *
      * @return TokenSubjectInterface|null the subject entity, or null if not found

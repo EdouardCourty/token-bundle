@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Ecourty\TokenBundle\Tests\Integration\Service;
 
+use Ecourty\TokenBundle\Entity\Token;
 use Ecourty\TokenBundle\Event\TokenConsumedEvent;
 use Ecourty\TokenBundle\Event\TokenCreatedEvent;
 use Ecourty\TokenBundle\Event\TokenRevokedEvent;
@@ -592,6 +593,16 @@ final class TokenManagerTest extends IntegrationTestCase
         $this->assertSame($expiresAt->getTimestamp(), $found->getExpiresAt()->getTimestamp());
     }
 
+    /**
+     * @param list<Token> $tokens
+     *
+     * @return list<int>
+     */
+    private function ids(array $tokens): array
+    {
+        return array_map(static fn (Token $t): int => $t->getId(), $tokens);
+    }
+
     private function countTokensInDatabase(string $where = '1 = 1'): int
     {
         $count = $this->em->getConnection()->fetchOne('SELECT COUNT(*) FROM tokens WHERE ' . $where);
@@ -640,7 +651,7 @@ final class TokenManagerTest extends IntegrationTestCase
         $this->em->flush();
 
         $this->assertSame(50, $this->countTokensInDatabase());
-        $this->assertCount(50, array_unique(array_map(static fn ($t): string => $t->getToken(), $tokens)));
+        $this->assertCount(50, array_unique(array_map(static fn (Token $t): string => $t->getToken(), $tokens)));
         $this->assertCount(50, $this->dispatchedEvents);
     }
 
@@ -678,5 +689,67 @@ final class TokenManagerTest extends IntegrationTestCase
         $this->manager->consume($token);
 
         $this->assertSame(1, $this->countTokensInDatabase());
+    }
+
+    public function testFindBySubjectReturnsAllTokensMostRecentFirst(): void
+    {
+        $other = new TestUser('other@example.com');
+        $this->em->persist($other);
+        $this->em->flush();
+
+        $first = $this->manager->create('password_reset', $this->user, '+1 hour', true);
+        $this->clock->sleep(1);
+        $second = $this->manager->create('email_verify', $this->user, '+1 hour', true);
+        $this->clock->sleep(1);
+        $third = $this->manager->create('password_reset', $this->user, '+1 hour', true);
+        $this->manager->create('password_reset', $other, '+1 hour', true);
+
+        $found = $this->manager->findBySubject($this->user);
+
+        $this->assertSame([$third->getId(), $second->getId(), $first->getId()], $this->ids($found));
+    }
+
+    public function testFindBySubjectFiltersByType(): void
+    {
+        $reset = $this->manager->create('password_reset', $this->user, '+1 hour', true);
+        $this->manager->create('email_verify', $this->user, '+1 hour', true);
+
+        $found = $this->manager->findBySubject($this->user, 'password_reset');
+
+        $this->assertCount(1, $found);
+        $this->assertSame($reset->getId(), $found[0]->getId());
+        $this->assertSame([], $this->manager->findBySubject($this->user, 'unknown'));
+    }
+
+    public function testFindBySubjectOnlyValid(): void
+    {
+        $valid = $this->manager->create('share', $this->user, '+1 day', false, 3);
+        $expiring = $this->manager->create('share', $this->user, '+1 hour');
+        $consumed = $this->manager->create('share', $this->user, '+1 day', true);
+        $this->manager->consume($consumed);
+        $revoked = $this->manager->create('share', $this->user, '+1 day');
+        $this->manager->revoke($revoked->getToken());
+        $maxedOut = $this->manager->create('share', $this->user, '+1 day', false, 1);
+        $this->manager->consume($maxedOut);
+        $otherType = $this->manager->create('password_reset', $this->user, '+1 day', true);
+
+        $this->assertCount(6, $this->manager->findBySubject($this->user));
+
+        $this->assertEqualsCanonicalizing(
+            [$valid->getId(), $expiring->getId(), $otherType->getId()],
+            $this->ids($this->manager->findBySubject($this->user, onlyValid: true)),
+        );
+
+        // Validity is evaluated against the clock
+        $this->clock->sleep(3600);
+
+        $this->assertEqualsCanonicalizing(
+            [$valid->getId(), $otherType->getId()],
+            $this->ids($this->manager->findBySubject($this->user, onlyValid: true)),
+        );
+        $this->assertSame(
+            [$valid->getId()],
+            $this->ids($this->manager->findBySubject($this->user, 'share', true)),
+        );
     }
 }
