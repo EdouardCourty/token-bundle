@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Ecourty\TokenBundle\Tests\Integration\Repository;
 
 use Ecourty\TokenBundle\Entity\Token;
+use Ecourty\TokenBundle\Repository\TokenRepository;
 use Ecourty\TokenBundle\Tests\App\Entity\TestUser;
 use Ecourty\TokenBundle\Tests\Integration\IntegrationTestCase;
 
@@ -32,7 +33,8 @@ final class TokenRepositoryTest extends IntegrationTestCase
             token: bin2hex(random_bytes(32)),
             subjectType: TestUser::class,
             subjectId: $this->user->getTokenSubjectId(),
-            expiresAt: new \DateTimeImmutable($expiresIn),
+            expiresAt: $this->clock->now()->modify($expiresIn),
+            createdAt: $this->clock->now(),
             singleUse: $singleUse,
             maxUses: $maxUses,
         );
@@ -286,5 +288,101 @@ final class TokenRepositoryTest extends IntegrationTestCase
         $this->em->refresh($token);
         $this->assertNotNull($token->getConsumedAt());
         $this->assertSame(2, $token->getUseCount());
+    }
+
+    public function testFindValidUsesClock(): void
+    {
+        $this->createToken(expiresIn: '+1 hour');
+
+        $this->assertNotNull($this->repository->findValidBySubjectAndType($this->user, 'test'));
+
+        $this->clock->sleep(3600);
+
+        $this->assertNull($this->repository->findValidBySubjectAndType($this->user, 'test'));
+    }
+
+    public function testAtomicConsumeSingleUseFailsAtExpiryInstantOfTheClock(): void
+    {
+        $token = $this->createToken(singleUse: true, expiresIn: '+1 hour');
+
+        $this->clock->sleep(3600);
+
+        $this->assertFalse($this->repository->atomicConsumeSingleUse($token));
+    }
+
+    public function testAtomicConsumeSingleUseUsesClock(): void
+    {
+        $token = $this->createToken(singleUse: true, expiresIn: '+1 hour');
+        $this->clock->sleep(60);
+
+        $this->assertTrue($this->repository->atomicConsumeSingleUse($token));
+
+        $this->em->refresh($token);
+        $this->assertEquals($this->clock->now(), $token->getConsumedAt());
+    }
+
+    public function testAtomicIncrementUsesClock(): void
+    {
+        $token = $this->createToken(maxUses: 3, expiresIn: '+1 hour');
+
+        $this->clock->sleep(3600);
+
+        $this->assertFalse($this->repository->atomicIncrementUseCount($token));
+    }
+
+    public function testRevokeAllBySubjectUsesClock(): void
+    {
+        $token = $this->createToken();
+        $this->clock->sleep(30);
+
+        $this->repository->revokeAllBySubject($this->user);
+
+        $this->em->refresh($token);
+        $this->assertEquals($this->clock->now(), $token->getRevokedAt());
+    }
+
+    public function testPurgeAndCountDefaultCutoffToClock(): void
+    {
+        $this->createToken(expiresIn: '+1 hour');
+        $this->createToken(expiresIn: '+3 hours');
+
+        $this->assertSame(0, $this->repository->countStaleTokens());
+
+        $this->clock->sleep(7200);
+
+        $this->assertSame(1, $this->repository->countStaleTokens());
+        $this->assertSame(1, $this->repository->purgeStaleTokens());
+        $this->assertSame(1, $this->repository->count([]));
+    }
+
+    public function testFindBySubjectOnlyValidExcludesMaxUsesReached(): void
+    {
+        $token = $this->createToken(maxUses: 2);
+        $token->incrementUseCount();
+        $token->incrementUseCount();
+        $this->em->flush();
+
+        $this->assertCount(1, $this->repository->findBySubject($this->user));
+        $this->assertSame([], $this->repository->findBySubject($this->user, onlyValid: true));
+    }
+
+    public function testFindBySubjectOnlyValidUsesClock(): void
+    {
+        $this->createToken(expiresIn: '+1 hour');
+
+        $this->clock->sleep(3599);
+        $this->assertCount(1, $this->repository->findBySubject($this->user, onlyValid: true));
+
+        $this->clock->sleep(1);
+        $this->assertSame([], $this->repository->findBySubject($this->user, onlyValid: true));
+        $this->assertCount(1, $this->repository->findBySubject($this->user));
+    }
+
+    public function testRepositoryKeepsItsVersion110Signatures(): void
+    {
+        // Subclasses written for 1.1.0 must stay compatible: no parameter added to existing methods
+        foreach (['findValidBySubjectAndType' => 2, 'revokeAllBySubject' => 2, 'atomicConsumeSingleUse' => 1, 'atomicIncrementUseCount' => 1] as $method => $count) {
+            $this->assertSame($count, (new \ReflectionMethod(TokenRepository::class, $method))->getNumberOfParameters(), $method);
+        }
     }
 }

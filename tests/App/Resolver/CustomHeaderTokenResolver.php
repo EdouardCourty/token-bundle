@@ -9,7 +9,7 @@ use Symfony\Component\HttpFoundation\Request;
 
 final class CustomHeaderTokenResolver implements TokenResolverInterface
 {
-    public function resolve(Request $request): ?string
+    public function resolve(#[\SensitiveParameter] Request $request): ?string
     {
         $header = $request->headers->get('X-Api-Key');
 

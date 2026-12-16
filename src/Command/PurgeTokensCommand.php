@@ -5,6 +5,9 @@ declare(strict_types=1);
 namespace Ecourty\TokenBundle\Command;
 
 use Ecourty\TokenBundle\Repository\TokenRepository;
+use Ecourty\TokenBundle\Util\DateTimeResolver;
+use Psr\Clock\ClockInterface;
+use Symfony\Component\Clock\Clock;
 use Symfony\Component\Console\Attribute\AsCommand;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Input\InputInterface;
@@ -18,10 +21,14 @@ use Symfony\Component\Console\Style\SymfonyStyle;
 )]
 final class PurgeTokensCommand extends Command
 {
+    private readonly ClockInterface $clock;
+
     public function __construct(
         private readonly TokenRepository $tokenRepository,
+        ?ClockInterface $clock = null,
     ) {
         parent::__construct();
+        $this->clock = $clock ?? new Clock();
     }
 
     protected function configure(): void
@@ -39,11 +46,12 @@ final class PurgeTokensCommand extends Command
         $type = $input->getOption('type');
         $type = \is_string($type) ? $type : null;
 
-        $before = null;
+        $now = \DateTimeImmutable::createFromInterface($this->clock->now());
+        $before = $now;
         $beforeRaw = $input->getOption('before');
         if (\is_string($beforeRaw) && $beforeRaw !== '') {
             try {
-                $before = new \DateTimeImmutable($beforeRaw);
+                $before = DateTimeResolver::resolve($beforeRaw, $now);
             } catch (\Exception) {
                 $io->error(\sprintf('Invalid date format for --before: "%s".', $beforeRaw));
 

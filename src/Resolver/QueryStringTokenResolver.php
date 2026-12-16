@@ -12,7 +12,7 @@ use Symfony\Component\HttpFoundation\Request;
  */
 final class QueryStringTokenResolver implements TokenResolverInterface
 {
-    public function resolve(Request $request): ?string
+    public function resolve(#[\SensitiveParameter] Request $request): ?string
     {
         $value = $request->query->get('token');
 

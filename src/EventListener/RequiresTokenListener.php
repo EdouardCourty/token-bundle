@@ -63,7 +63,7 @@ final class RequiresTokenListener
         }
     }
 
-    private function resolveTokenString(RequiresToken $attribute, Request $request): ?string
+    private function resolveTokenString(RequiresToken $attribute, #[\SensitiveParameter] Request $request): ?string
     {
         /** @var TokenResolverInterface $resolver */
         $resolver = $this->resolverLocator->get($attribute->resolver);

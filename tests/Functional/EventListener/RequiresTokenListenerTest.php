@@ -115,6 +115,25 @@ final class RequiresTokenListenerTest extends WebTestCase
         ]);
     }
 
+    public function testAccessDeniedMessageDoesNotDiscloseTheToken(): void
+    {
+        $user = $this->createUser();
+        $token = $this->tokenManager->create('access', $user, '+1 hour', false);
+        $this->tokenManager->revoke($token->getToken());
+
+        $this->client->catchExceptions(false);
+
+        try {
+            $this->client->request('GET', '/protected', server: [
+                'HTTP_X_TOKEN' => $token->getToken(),
+            ]);
+            $this->fail('A TokenAccessDeniedException was expected.');
+        } catch (\Ecourty\TokenBundle\Exception\TokenAccessDeniedException $e) {
+            $this->assertSame('Token of type "access" has been revoked.', $e->getMessage());
+            $this->assertStringNotContainsString(substr($token->getToken(), 0, 4), $e->getMessage());
+        }
+    }
+
     // --- QueryStringTokenResolver ---
 
     public function testQueryStringResolverWithValidToken(): void

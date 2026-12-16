@@ -62,13 +62,16 @@ class Token
      */
     public function __construct(
         string $type,
+        #[\SensitiveParameter]
         string $token,
         string $subjectType,
         string $subjectId,
         \DateTimeImmutable $expiresAt,
         bool $singleUse = false,
         ?int $maxUses = null,
+        #[\SensitiveParameter]
         ?array $payload = null,
+        ?\DateTimeImmutable $createdAt = null,
     ) {
         $this->type = $type;
         $this->token = $token;
@@ -78,7 +81,7 @@ class Token
         $this->singleUse = $singleUse;
         $this->maxUses = $maxUses;
         $this->payload = $payload;
-        $this->createdAt = new \DateTimeImmutable();
+        $this->createdAt = $createdAt ?? new \DateTimeImmutable();
     }
 
     public function getId(): int
@@ -147,9 +150,9 @@ class Token
         return $this->createdAt;
     }
 
-    public function isExpired(): bool
+    public function isExpired(?\DateTimeImmutable $now = null): bool
     {
-        return $this->expiresAt <= new \DateTimeImmutable();
+        return $this->expiresAt <= ($now ?? new \DateTimeImmutable());
     }
 
     public function isConsumed(): bool
@@ -167,9 +170,9 @@ class Token
         return $this->maxUses !== null && $this->useCount >= $this->maxUses;
     }
 
-    public function isValid(): bool
+    public function isValid(?\DateTimeImmutable $now = null): bool
     {
-        return !$this->isExpired()
+        return !$this->isExpired($now)
             && !$this->isConsumed()
             && !$this->isRevoked()
             && !$this->isMaxUsesReached();
@@ -180,9 +183,9 @@ class Token
         $this->consumedAt = $at ?? new \DateTimeImmutable();
     }
 
-    public function markRevoked(): void
+    public function markRevoked(?\DateTimeImmutable $at = null): void
     {
-        $this->revokedAt = new \DateTimeImmutable();
+        $this->revokedAt = $at ?? new \DateTimeImmutable();
     }
 
     public function incrementUseCount(): void

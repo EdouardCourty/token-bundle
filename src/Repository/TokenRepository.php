@@ -8,30 +8,35 @@ use Doctrine\Bundle\DoctrineBundle\Repository\ServiceEntityRepository;
 use Doctrine\Persistence\ManagerRegistry;
 use Ecourty\TokenBundle\Contract\TokenSubjectInterface;
 use Ecourty\TokenBundle\Entity\Token;
+use Psr\Clock\ClockInterface;
+use Symfony\Component\Clock\Clock;
 
 /**
  * @extends ServiceEntityRepository<Token>
  */
 class TokenRepository extends ServiceEntityRepository
 {
-    public function __construct(ManagerRegistry $registry)
+    private readonly ClockInterface $clock;
+
+    public function __construct(ManagerRegistry $registry, ?ClockInterface $clock = null)
     {
         parent::__construct($registry, Token::class);
+        $this->clock = $clock ?? new Clock();
     }
 
-    public function findByTokenString(string $tokenString): ?Token
+    public function findByTokenString(#[\SensitiveParameter] string $tokenString): ?Token
     {
         return $this->findOneBy(['token' => $tokenString]);
     }
 
-    public function findByTokenStringAndType(string $tokenString, string $type): ?Token
+    public function findByTokenStringAndType(#[\SensitiveParameter] string $tokenString, string $type): ?Token
     {
         return $this->findOneBy(['token' => $tokenString, 'type' => $type]);
     }
 
     public function findValidBySubjectAndType(TokenSubjectInterface $subject, string $type): ?Token
     {
-        $now = new \DateTimeImmutable();
+        $now = $this->now();
 
         /** @var Token|null $result */
         $result = $this->createQueryBuilder('t')
@@ -54,9 +59,43 @@ class TokenRepository extends ServiceEntityRepository
         return $result;
     }
 
+    /**
+     * @return list<Token> ordered from the most recently created
+     */
+    public function findBySubject(
+        TokenSubjectInterface $subject,
+        ?string $type = null,
+        bool $onlyValid = false,
+    ): array {
+        $qb = $this->createQueryBuilder('t')
+            ->where('t.subjectType = :subjectType')
+            ->andWhere('t.subjectId = :subjectId')
+            ->setParameter('subjectType', $subject::class)
+            ->setParameter('subjectId', $subject->getTokenSubjectId())
+            ->orderBy('t.createdAt', 'DESC')
+            ->addOrderBy('t.id', 'DESC');
+
+        if ($type !== null) {
+            $qb->andWhere('t.type = :type')->setParameter('type', $type);
+        }
+
+        if ($onlyValid) {
+            $qb->andWhere('t.expiresAt > :now')
+                ->andWhere('t.consumedAt IS NULL')
+                ->andWhere('t.revokedAt IS NULL')
+                ->andWhere('(t.maxUses IS NULL OR t.useCount < t.maxUses)')
+                ->setParameter('now', $this->now());
+        }
+
+        /** @var list<Token> $result */
+        $result = $qb->getQuery()->getResult();
+
+        return $result;
+    }
+
     public function revokeAllBySubject(TokenSubjectInterface $subject, ?string $type = null): int
     {
-        $now = new \DateTimeImmutable();
+        $now = $this->now();
 
         $qb = $this->createQueryBuilder('t')
             ->update()
@@ -82,7 +121,7 @@ class TokenRepository extends ServiceEntityRepository
      */
     public function atomicConsumeSingleUse(Token $token): bool
     {
-        $now = new \DateTimeImmutable();
+        $now = $this->now();
 
         $result = $this->createQueryBuilder('t')
             ->update()
@@ -109,7 +148,7 @@ class TokenRepository extends ServiceEntityRepository
 
     public function atomicIncrementUseCount(Token $token): bool
     {
-        $now = new \DateTimeImmutable();
+        $now = $this->now();
 
         $qb = $this->createQueryBuilder('t')
             ->update()
@@ -143,7 +182,7 @@ class TokenRepository extends ServiceEntityRepository
 
     public function countStaleTokens(?string $type = null, ?\DateTimeImmutable $before = null): int
     {
-        $cutoff = $before ?? new \DateTimeImmutable();
+        $cutoff = $before ?? $this->now();
 
         $qb = $this->createQueryBuilder('t')
             ->select('COUNT(t.id)')
@@ -159,7 +198,7 @@ class TokenRepository extends ServiceEntityRepository
 
     public function purgeStaleTokens(?string $type = null, ?\DateTimeImmutable $before = null): int
     {
-        $cutoff = $before ?? new \DateTimeImmutable();
+        $cutoff = $before ?? $this->now();
 
         $qb = $this->createQueryBuilder('t')
             ->delete()
@@ -173,5 +212,10 @@ class TokenRepository extends ServiceEntityRepository
         $result = $qb->getQuery()->execute();
 
         return \is_int($result) ? $result : 0;
+    }
+
+    private function now(): \DateTimeImmutable
+    {
+        return \DateTimeImmutable::createFromInterface($this->clock->now());
     }
 }

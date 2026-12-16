@@ -34,13 +34,22 @@ The bundle stores tokens in a single Doctrine-managed table. A `TokenManager` se
 - **`TokenSubjectInterface`** — Implemented by any entity that can be a token subject. Single method: `getTokenSubjectId(): string`. The subject FQCN + ID are stored to identify the entity.
 
 - **`TokenManager`** — Main service. Methods:
-  - `create(string $type, TokenSubjectInterface $subject, string $expiresIn, bool $singleUse, ?int $maxUses, ?array $payload): Token`
+  - `create(string $type, TokenSubjectInterface $subject, string|\DateTimeImmutable $expiresIn, bool $singleUse, ?int $maxUses, ?array $payload, bool $flush = true): Token` (absolute expiry must be in the future; `flush: false` only persists, the event is dispatched right after persist)
   - `get(string $tokenString, string $type): Token`
-  - `consume(string|Token $tokenOrString, ?string $type = null): Token`
-  - `revoke(string $tokenString): void`
-  - `revokeAll(TokenSubjectInterface $subject, ?string $type): int`
+  - `consume(string|Token $tokenOrString, ?string $type = null, bool $flush = true): Token` (atomic DQL UPDATEs, always immediate; never flushes, `$flush` has no effect)
+  - `revoke(string $tokenString, bool $flush = true): void`
+  - `revokeAll(TokenSubjectInterface $subject, ?string $type): int` (immediate bulk DQL UPDATE)
   - `findValid(TokenSubjectInterface $subject, string $type): ?Token`
+  - `findBySubject(TokenSubjectInterface $subject, ?string $type = null, bool $onlyValid = false): list<Token>` (most recent first)
   - `resolveSubject(Token $token): ?TokenSubjectInterface`
+
+- **Clock** — every "now" (creation, relative expiry, expiry checks, consumption, revocation, purge cutoff) comes from `Psr\Clock\ClockInterface`, injected (optional constructor argument, wired to the application clock with `nullOnInvalid()`, falling back to Symfony's global `Clock`) into `TokenManager`, `TokenRepository` and `PurgeTokensCommand` (they must share the same clock). Do not add parameters to existing methods of the non-final `TokenRepository` (BC for subclasses): it reads its own clock. Never call `new \DateTimeImmutable()` for the current time in services. Relative date strings are resolved by the internal `Util\DateTimeResolver` (native constructor semantics, evaluated against the clock).
+
+- **Requirements** — PHP >= 8.4, DoctrineBundle ^3.0 and ORM ^3.4.4. The bundle relies on Doctrine native lazy objects (always on with DoctrineBundle 3) so that `$subject::class` is the real entity class stored in `subject_type`: do not add proxy-class handling.
+
+- **Exception messages** — must never contain the token value (nor any excerpt) nor the payload: only the token type when known.
+
+- **`#[\SensitiveParameter]`** — every parameter receiving a raw token value, a payload, or a `Request` carrying the token must be marked with it (redacted from stack traces). `tests/Unit/Security/SensitiveParameterTest.php` lists them: add new ones there.
 
 - **Events** (dispatched via Symfony EventDispatcher):
   - `TokenCreatedEvent`
@@ -99,9 +108,11 @@ src/
     TokenSubjectInterface.php  # Interface for subject entities
     TokenResolverInterface.php # Interface for custom token resolution from requests
   Repository/
-    TokenRepository.php        # Queries, atomic increment, bulk revoke, purge
+    TokenRepository.php        # Queries, atomic increment, bulk revoke, purge, findBySubject
   Service/
-    TokenManager.php           # Core service (create/get/consume/revoke/revokeAll/findValid/resolveSubject)
+    TokenManager.php           # Core service (create/get/consume/revoke/revokeAll/findValid/findBySubject/resolveSubject)
+  Util/
+    DateTimeResolver.php       # @internal: resolves relative date strings against the clock
   Exception/
     AbstractTokenException.php # Base exception (extends RuntimeException)
     TokenNotFoundException.php
@@ -145,7 +156,7 @@ tests/
       services.php             # DI defaults only (no compiler pass, no public overrides)
       packages/
         framework.php
-        doctrine.php           # SQLite in-memory + native lazy objects
+        doctrine.php           # SQLite in-memory (native lazy objects are always on with DoctrineBundle 3)
       routes.php
   Unit/
     Attribute/RequiresTokenTest.php
@@ -153,8 +164,10 @@ tests/
     Event/TokenAccessDeniedEventTest.php
     DependencyInjection/ConfigurationTest.php
     Doctrine/TokenTableNameListenerTest.php
+    Security/SensitiveParameterTest.php
+    Util/DateTimeResolverTest.php
   Integration/
-    IntegrationTestCase.php    # Base class: boot kernel, wire TokenRepository directly, create schema, teardown
+    IntegrationTestCase.php    # Base class: boot kernel, MockClock, wire TokenRepository directly, create schema, teardown
     Repository/TokenRepositoryTest.php
     Service/TokenManagerTest.php
   Functional/
@@ -179,6 +192,7 @@ Instead, **instantiate bundle services directly in integration tests**:
 - `EntityManagerInterface` and `ManagerRegistry` are public Doctrine services — get them from the container.
 - `TokenRepository` is constructed with `ManagerRegistry` directly.
 - `TokenManager` is instantiated with its dependencies, using a dedicated `EventDispatcher` instance so tests can track dispatched events.
+- Time-dependent behaviour is tested with `Symfony\Component\Clock\MockClock` (`$this->clock` in `IntegrationTestCase`, passed to the repository and the manager), or, for services wired by the container (which follow the global clock), with `Clock::set(new MockClock(...))` restored by `Clock::set(new NativeClock())` in `tearDown()` (see `PurgeTokensCommandTest`).
 
 This mirrors exactly how a real application wires these services via DI.
 
