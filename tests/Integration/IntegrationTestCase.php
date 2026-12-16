@@ -9,11 +9,13 @@ use Doctrine\ORM\Tools\SchemaTool;
 use Doctrine\Persistence\ManagerRegistry;
 use Ecourty\TokenBundle\Repository\TokenRepository;
 use Symfony\Bundle\FrameworkBundle\Test\KernelTestCase;
+use Symfony\Component\Clock\MockClock;
 
 abstract class IntegrationTestCase extends KernelTestCase
 {
     protected EntityManagerInterface $em;
     protected TokenRepository $repository;
+    protected MockClock $clock;
 
     protected function setUp(): void
     {
@@ -25,7 +27,10 @@ abstract class IntegrationTestCase extends KernelTestCase
 
         $registry = static::getContainer()->get('doctrine');
         \assert($registry instanceof ManagerRegistry);
-        $this->repository = new TokenRepository($registry);
+
+        // Frozen at the current second: the database stores dates without microseconds.
+        $this->clock = new MockClock(new \DateTimeImmutable(date('Y-m-d H:i:s')));
+        $this->repository = new TokenRepository($registry, $this->clock);
 
         $schemaTool = new SchemaTool($this->em);
         $metadata = $this->em->getMetadataFactory()->getAllMetadata();

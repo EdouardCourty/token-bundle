@@ -36,7 +36,7 @@ final class TokenManagerTest extends IntegrationTestCase
             });
         }
 
-        $this->manager = new TokenManager($this->repository, $this->em, $dispatcher, 32);
+        $this->manager = new TokenManager($this->repository, $this->em, $dispatcher, 32, $this->clock);
 
         $this->user = new TestUser('test@example.com');
         $this->em->persist($this->user);
@@ -419,5 +419,117 @@ final class TokenManagerTest extends IntegrationTestCase
         // The returned token should reflect the DB state without needing a manual refresh
         $this->assertSame(1, $consumed->getUseCount());
         $this->assertFalse($consumed->isConsumed());
+    }
+
+    public function testCreateUsesClockForCreationAndExpiryDates(): void
+    {
+        $now = $this->clock->now();
+
+        $token = $this->manager->create('password_reset', $this->user, '+1 hour', true);
+        $this->em->refresh($token);
+
+        $this->assertEquals($now, $token->getCreatedAt());
+        $this->assertEquals($now->modify('+1 hour'), $token->getExpiresAt());
+
+        $event = $this->dispatchedEvents[0];
+        $this->assertInstanceOf(TokenCreatedEvent::class, $event);
+        $this->assertEquals($now, $event->createdAt);
+    }
+
+    public function testTokenExpiresExactlyAtItsExpiryInstant(): void
+    {
+        $token = $this->manager->create('password_reset', $this->user, '+1 hour', true);
+
+        $this->clock->sleep(3599);
+        $this->assertSame($token->getId(), $this->manager->get($token->getToken(), 'password_reset')->getId());
+        $this->assertNotNull($this->manager->findValid($this->user, 'password_reset'));
+
+        $this->clock->sleep(1);
+        $this->assertNull($this->manager->findValid($this->user, 'password_reset'));
+
+        $this->expectException(TokenExpiredException::class);
+        $this->manager->get($token->getToken(), 'password_reset');
+    }
+
+    public function testConsumeSingleUseFailsOnceClockPassesExpiry(): void
+    {
+        $token = $this->manager->create('email_verify', $this->user, '+10 minutes', true);
+
+        $this->clock->sleep(600);
+
+        $this->expectException(TokenExpiredException::class);
+        $this->manager->consume($token->getToken(), 'email_verify');
+    }
+
+    public function testConsumeMultiUseFailsOnceClockPassesExpiry(): void
+    {
+        $token = $this->manager->create('share', $this->user, '+1 day', false, 5);
+        $this->manager->consume($token);
+
+        $this->clock->sleep(86400);
+
+        $this->expectException(TokenExpiredException::class);
+        $this->manager->consume($token);
+    }
+
+    public function testConsumeSingleUseUsesClockForConsumptionDate(): void
+    {
+        $token = $this->manager->create('email_verify', $this->user, '+1 hour', true);
+        $this->clock->sleep(120);
+        $now = $this->clock->now();
+
+        $this->manager->consume($token->getToken(), 'email_verify');
+        $this->em->refresh($token);
+
+        $this->assertEquals($now, $token->getConsumedAt());
+
+        $event = end($this->dispatchedEvents);
+        $this->assertInstanceOf(TokenConsumedEvent::class, $event);
+        $this->assertEquals($now, $event->consumedAt);
+    }
+
+    public function testConsumeMaxUsesUsesClockForConsumptionDate(): void
+    {
+        $token = $this->manager->create('share', $this->user, '+1 day', false, 2);
+
+        $this->manager->consume($token);
+        $this->em->refresh($token);
+        $this->assertNull($token->getConsumedAt());
+
+        $this->clock->sleep(300);
+        $now = $this->clock->now();
+
+        $this->manager->consume($token);
+        $this->em->refresh($token);
+
+        $this->assertEquals($now, $token->getConsumedAt());
+    }
+
+    public function testRevokeUsesClockForRevocationDate(): void
+    {
+        $token = $this->manager->create('password_reset', $this->user, '+1 hour', true);
+        $this->clock->sleep(42);
+        $now = $this->clock->now();
+
+        $this->manager->revoke($token->getToken());
+        $this->em->refresh($token);
+
+        $this->assertEquals($now, $token->getRevokedAt());
+
+        $event = end($this->dispatchedEvents);
+        $this->assertInstanceOf(TokenRevokedEvent::class, $event);
+        $this->assertEquals($now, $event->revokedAt);
+    }
+
+    public function testRevokeAllUsesClockForRevocationDate(): void
+    {
+        $token = $this->manager->create('password_reset', $this->user, '+1 hour', true);
+        $this->clock->sleep(42);
+        $now = $this->clock->now();
+
+        $this->manager->revokeAll($this->user);
+        $this->em->refresh($token);
+
+        $this->assertEquals($now, $token->getRevokedAt());
     }
 }

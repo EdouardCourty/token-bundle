@@ -139,4 +139,69 @@ final class TokenTest extends TestCase
         $this->assertInstanceOf(\DateTimeImmutable::class, $token->getExpiresAt());
         $this->assertInstanceOf(\DateTimeImmutable::class, $token->getCreatedAt());
     }
+
+    public function testCreatedAtDefaultsToCurrentTime(): void
+    {
+        $before = new \DateTimeImmutable();
+        $token = $this->makeToken();
+
+        $this->assertGreaterThanOrEqual($before, $token->getCreatedAt());
+    }
+
+    public function testCreatedAtCanBeProvided(): void
+    {
+        $createdAt = new \DateTimeImmutable('2026-01-01 10:00:00');
+
+        $token = new Token(
+            type: 'test',
+            token: 'abc123',
+            subjectType: 'App\Entity\User',
+            subjectId: '42',
+            expiresAt: new \DateTimeImmutable('2026-01-01 11:00:00'),
+            createdAt: $createdAt,
+        );
+
+        $this->assertSame($createdAt, $token->getCreatedAt());
+    }
+
+    public function testIsExpiredRelativeToGivenNow(): void
+    {
+        $expiresAt = new \DateTimeImmutable('2026-01-01 12:00:00');
+        $token = new Token('test', 'abc123', 'App\Entity\User', '42', $expiresAt);
+
+        $this->assertFalse($token->isExpired($expiresAt->modify('-1 second')));
+        $this->assertTrue($token->isValid($expiresAt->modify('-1 second')));
+
+        // A token is expired from its expiry instant onwards
+        $this->assertTrue($token->isExpired($expiresAt));
+        $this->assertFalse($token->isValid($expiresAt));
+        $this->assertTrue($token->isExpired($expiresAt->modify('+1 second')));
+    }
+
+    public function testIsExpiredWithoutNowUsesSystemTime(): void
+    {
+        $token = new Token('test', 'abc123', 'App\Entity\User', '42', new \DateTimeImmutable('2000-01-01'));
+
+        $this->assertTrue($token->isExpired());
+    }
+
+    public function testMarkConsumedAtGivenDate(): void
+    {
+        $at = new \DateTimeImmutable('2026-01-01 10:00:00');
+        $token = $this->makeToken(singleUse: true);
+
+        $token->markConsumed($at);
+
+        $this->assertSame($at, $token->getConsumedAt());
+    }
+
+    public function testMarkRevokedAtGivenDate(): void
+    {
+        $at = new \DateTimeImmutable('2026-01-01 10:00:00');
+        $token = $this->makeToken();
+
+        $token->markRevoked($at);
+
+        $this->assertSame($at, $token->getRevokedAt());
+    }
 }

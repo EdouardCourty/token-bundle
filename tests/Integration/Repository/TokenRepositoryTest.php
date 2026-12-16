@@ -32,7 +32,8 @@ final class TokenRepositoryTest extends IntegrationTestCase
             token: bin2hex(random_bytes(32)),
             subjectType: TestUser::class,
             subjectId: $this->user->getTokenSubjectId(),
-            expiresAt: new \DateTimeImmutable($expiresIn),
+            expiresAt: $this->clock->now()->modify($expiresIn),
+            createdAt: $this->clock->now(),
             singleUse: $singleUse,
             maxUses: $maxUses,
         );
@@ -286,5 +287,74 @@ final class TokenRepositoryTest extends IntegrationTestCase
         $this->em->refresh($token);
         $this->assertNotNull($token->getConsumedAt());
         $this->assertSame(2, $token->getUseCount());
+    }
+
+    public function testFindValidUsesClock(): void
+    {
+        $this->createToken(expiresIn: '+1 hour');
+
+        $this->assertNotNull($this->repository->findValidBySubjectAndType($this->user, 'test'));
+
+        $this->clock->sleep(3600);
+
+        $this->assertNull($this->repository->findValidBySubjectAndType($this->user, 'test'));
+    }
+
+    public function testAtomicConsumeSingleUseUsesGivenNow(): void
+    {
+        $token = $this->createToken(singleUse: true, expiresIn: '+1 hour');
+
+        $this->assertFalse($this->repository->atomicConsumeSingleUse($token, $token->getExpiresAt()));
+
+        $now = $token->getExpiresAt()->modify('-1 minute');
+        $this->assertTrue($this->repository->atomicConsumeSingleUse($token, $now));
+
+        $this->em->refresh($token);
+        $this->assertEquals($now, $token->getConsumedAt());
+    }
+
+    public function testAtomicConsumeSingleUseDefaultsToClock(): void
+    {
+        $token = $this->createToken(singleUse: true, expiresIn: '+1 hour');
+        $this->clock->sleep(60);
+
+        $this->assertTrue($this->repository->atomicConsumeSingleUse($token));
+
+        $this->em->refresh($token);
+        $this->assertEquals($this->clock->now(), $token->getConsumedAt());
+    }
+
+    public function testAtomicIncrementUsesClock(): void
+    {
+        $token = $this->createToken(maxUses: 3, expiresIn: '+1 hour');
+
+        $this->clock->sleep(3600);
+
+        $this->assertFalse($this->repository->atomicIncrementUseCount($token));
+    }
+
+    public function testRevokeAllBySubjectUsesClock(): void
+    {
+        $token = $this->createToken();
+        $this->clock->sleep(30);
+
+        $this->repository->revokeAllBySubject($this->user);
+
+        $this->em->refresh($token);
+        $this->assertEquals($this->clock->now(), $token->getRevokedAt());
+    }
+
+    public function testPurgeAndCountDefaultCutoffToClock(): void
+    {
+        $this->createToken(expiresIn: '+1 hour');
+        $this->createToken(expiresIn: '+3 hours');
+
+        $this->assertSame(0, $this->repository->countStaleTokens());
+
+        $this->clock->sleep(7200);
+
+        $this->assertSame(1, $this->repository->countStaleTokens());
+        $this->assertSame(1, $this->repository->purgeStaleTokens());
+        $this->assertSame(1, $this->repository->count([]));
     }
 }

@@ -13,6 +13,7 @@ use Ecourty\TokenBundle\Repository\TokenRepository;
 use Ecourty\TokenBundle\Resolver\HeaderTokenResolver;
 use Ecourty\TokenBundle\Resolver\QueryStringTokenResolver;
 use Ecourty\TokenBundle\Service\TokenManager;
+use Psr\Clock\ClockInterface;
 
 return static function (ContainerConfigurator $container): void {
     $services = $container->services();
@@ -21,7 +22,12 @@ return static function (ContainerConfigurator $container): void {
         ->autowire()
         ->autoconfigure();
 
+    // The application clock (the "clock" service, aliased as Psr\Clock\ClockInterface) drives every "now".
+    // When it is not available, the bundle services fall back to Symfony's global clock.
+    $clock = service(ClockInterface::class)->nullOnInvalid();
+
     $services->set(TokenRepository::class)
+        ->arg('$clock', $clock)
         ->tag('doctrine.repository_service');
 
     $services->set(TokenTableNameListener::class)
@@ -29,9 +35,11 @@ return static function (ContainerConfigurator $container): void {
         ->tag('doctrine.event_listener', ['event' => Events::loadClassMetadata]);
 
     $services->set(TokenManager::class)
-        ->arg('$tokenLength', '%token.token_length%');
+        ->arg('$tokenLength', '%token.token_length%')
+        ->arg('$clock', $clock);
 
     $services->set(PurgeTokensCommand::class)
+        ->arg('$clock', $clock)
         ->tag('console.command');
 
     $services->set(HeaderTokenResolver::class);

@@ -8,10 +8,13 @@ use Ecourty\TokenBundle\Entity\Token;
 use Ecourty\TokenBundle\Tests\App\Entity\TestUser;
 use Ecourty\TokenBundle\Tests\Integration\IntegrationTestCase;
 use Symfony\Bundle\FrameworkBundle\Console\Application;
+use Symfony\Component\Clock\Test\ClockSensitiveTrait;
 use Symfony\Component\Console\Tester\CommandTester;
 
 final class PurgeTokensCommandTest extends IntegrationTestCase
 {
+    use ClockSensitiveTrait;
+
     private Application $application;
     private TestUser $user;
 
@@ -137,5 +140,34 @@ final class PurgeTokensCommandTest extends IntegrationTestCase
 
         $this->assertSame(1, $tester->getStatusCode());
         $this->assertStringContainsString('Invalid date format', $tester->getDisplay());
+    }
+
+    public function testPurgeUsesTheApplicationClock(): void
+    {
+        $this->createToken(expiresIn: '+1 day');
+        $this->createToken(expiresIn: '+3 days');
+
+        // The bundle services are wired to the application "clock" service
+        self::mockTime('+2 days');
+
+        $tester = new CommandTester($this->application->find('token:purge'));
+        $tester->execute([]);
+
+        $this->assertSame(0, $tester->getStatusCode());
+        $this->assertStringContainsString('1 token(s) purged', $tester->getDisplay());
+    }
+
+    public function testPurgeResolvesRelativeBeforeAgainstTheApplicationClock(): void
+    {
+        $this->createToken(expiresIn: '+1 day');
+        $this->createToken(expiresIn: '+3 days');
+
+        self::mockTime('+4 days');
+
+        $tester = new CommandTester($this->application->find('token:purge'));
+        $tester->execute(['--before' => '-2 days']);
+
+        $this->assertSame(0, $tester->getStatusCode());
+        $this->assertStringContainsString('1 token(s) purged', $tester->getDisplay());
     }
 }

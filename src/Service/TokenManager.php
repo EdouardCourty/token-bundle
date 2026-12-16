@@ -16,16 +16,23 @@ use Ecourty\TokenBundle\Exception\TokenMaxUsesReachedException;
 use Ecourty\TokenBundle\Exception\TokenNotFoundException;
 use Ecourty\TokenBundle\Exception\TokenRevokedException;
 use Ecourty\TokenBundle\Repository\TokenRepository;
+use Ecourty\TokenBundle\Util\DateTimeResolver;
+use Psr\Clock\ClockInterface;
+use Symfony\Component\Clock\Clock;
 use Symfony\Contracts\EventDispatcher\EventDispatcherInterface;
 
 final class TokenManager
 {
+    private readonly ClockInterface $clock;
+
     public function __construct(
         private readonly TokenRepository $tokenRepository,
         private readonly EntityManagerInterface $em,
         private readonly EventDispatcherInterface $eventDispatcher,
         private readonly int $tokenLength,
+        ?ClockInterface $clock = null,
     ) {
+        $this->clock = $clock ?? new Clock();
     }
 
     private static function mask(string $tokenString): string
@@ -57,7 +64,8 @@ final class TokenManager
         $byteLength = max(1, (int) ceil($this->tokenLength / 2));
         $tokenString = substr(bin2hex(random_bytes($byteLength)), 0, $this->tokenLength);
 
-        $expiresAt = new \DateTimeImmutable($expiresIn);
+        $now = $this->now();
+        $expiresAt = DateTimeResolver::resolve($expiresIn, $now);
 
         $token = new Token(
             type: $type,
@@ -68,6 +76,7 @@ final class TokenManager
             singleUse: $singleUse,
             maxUses: $maxUses,
             payload: $payload,
+            createdAt: $now,
         );
 
         $this->em->persist($token);
@@ -95,7 +104,7 @@ final class TokenManager
             throw new TokenNotFoundException(\sprintf('Token "%s" of type "%s" not found.', self::mask($tokenString), $type));
         }
 
-        $this->validateToken($token);
+        $this->validateToken($token, $this->now());
 
         return $token;
     }
@@ -106,7 +115,7 @@ final class TokenManager
      * @throws TokenAlreadyConsumedException
      * @throws TokenMaxUsesReachedException
      */
-    private function validateToken(Token $token): void
+    private function validateToken(Token $token, \DateTimeImmutable $now): void
     {
         $masked = self::mask($token->getToken());
 
@@ -114,7 +123,7 @@ final class TokenManager
             throw new TokenRevokedException(\sprintf('Token "%s" has been revoked.', $masked));
         }
 
-        if ($token->isExpired()) {
+        if ($token->isExpired($now)) {
             throw new TokenExpiredException(\sprintf('Token "%s" has expired.', $masked));
         }
 
@@ -129,37 +138,45 @@ final class TokenManager
 
     public function consume(string|Token $tokenOrString, ?string $type = null): Token
     {
+        $now = $this->now();
+
         if ($tokenOrString instanceof Token) {
             $token = $tokenOrString;
-            $this->validateToken($token);
         } else {
             if ($type === null) {
                 throw new \InvalidArgumentException('The $type argument is required when $tokenOrString is a string.');
             }
-            $token = $this->get($tokenOrString, $type);
+
+            $token = $this->tokenRepository->findByTokenStringAndType($tokenOrString, $type);
+
+            if ($token === null) {
+                throw new TokenNotFoundException(\sprintf('Token "%s" of type "%s" not found.', self::mask($tokenOrString), $type));
+            }
         }
+
+        $this->validateToken($token, $now);
 
         $tokenString = $token->getToken();
 
         if ($token->isSingleUse()) {
-            $consumed = $this->tokenRepository->atomicConsumeSingleUse($token);
+            $consumed = $this->tokenRepository->atomicConsumeSingleUse($token, $now);
             if (!$consumed) {
                 $this->em->refresh($token);
-                $this->validateToken($token);
+                $this->validateToken($token, $now);
                 throw new TokenAlreadyConsumedException(\sprintf('Token "%s" has already been consumed.', self::mask($tokenString)));
             }
         } elseif ($token->getMaxUses() !== null) {
-            $incremented = $this->tokenRepository->atomicIncrementUseCount($token);
+            $incremented = $this->tokenRepository->atomicIncrementUseCount($token, $now);
             if (!$incremented) {
                 $this->em->refresh($token);
-                $this->validateToken($token);
+                $this->validateToken($token, $now);
                 throw new TokenMaxUsesReachedException(\sprintf('Token "%s" has reached its maximum number of uses.', self::mask($tokenString)));
             }
         } else {
-            $incremented = $this->tokenRepository->atomicIncrementUseCount($token);
+            $incremented = $this->tokenRepository->atomicIncrementUseCount($token, $now);
             if (!$incremented) {
                 $this->em->refresh($token);
-                $this->validateToken($token);
+                $this->validateToken($token, $now);
                 throw new \LogicException(\sprintf('Token "%s" could not be incremented despite passing validation; the DB state may be inconsistent.', self::mask($tokenString)));
             }
         }
@@ -169,7 +186,7 @@ final class TokenManager
         $this->em->refresh($token);
 
         $this->eventDispatcher->dispatch(
-            new TokenConsumedEvent($token, $token->getConsumedAt() ?? new \DateTimeImmutable()),
+            new TokenConsumedEvent($token, $token->getConsumedAt() ?? $now),
         );
 
         return $token;
@@ -187,7 +204,7 @@ final class TokenManager
             return;
         }
 
-        $token->markRevoked();
+        $token->markRevoked($this->now());
         $this->em->flush();
 
         $this->eventDispatcher->dispatch(new TokenRevokedEvent($token));
@@ -199,12 +216,12 @@ final class TokenManager
      */
     public function revokeAll(TokenSubjectInterface $subject, ?string $type = null): int
     {
-        return $this->tokenRepository->revokeAllBySubject($subject, $type);
+        return $this->tokenRepository->revokeAllBySubject($subject, $type, $this->now());
     }
 
     public function findValid(TokenSubjectInterface $subject, string $type): ?Token
     {
-        return $this->tokenRepository->findValidBySubjectAndType($subject, $type);
+        return $this->tokenRepository->findValidBySubjectAndType($subject, $type, $this->now());
     }
 
     /**
@@ -224,5 +241,10 @@ final class TokenManager
         }
 
         return null;
+    }
+
+    private function now(): \DateTimeImmutable
+    {
+        return \DateTimeImmutable::createFromInterface($this->clock->now());
     }
 }
