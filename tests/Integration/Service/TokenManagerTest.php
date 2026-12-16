@@ -591,4 +591,92 @@ final class TokenManagerTest extends IntegrationTestCase
         $this->assertNotNull($found);
         $this->assertSame($expiresAt->getTimestamp(), $found->getExpiresAt()->getTimestamp());
     }
+
+    private function countTokensInDatabase(string $where = '1 = 1'): int
+    {
+        $count = $this->em->getConnection()->fetchOne('SELECT COUNT(*) FROM tokens WHERE ' . $where);
+        \assert(is_numeric($count));
+
+        return (int) $count;
+    }
+
+    public function testCreateWithoutFlushOnlyPersists(): void
+    {
+        $token = $this->manager->create('invitation', $this->user, '+1 day', flush: false);
+
+        $this->assertTrue($this->em->contains($token));
+        $this->assertSame(0, $this->countTokensInDatabase());
+
+        // The event is dispatched right after persist, before the token reaches the database
+        $this->assertCount(1, $this->dispatchedEvents);
+        $this->assertInstanceOf(TokenCreatedEvent::class, $this->dispatchedEvents[0]);
+        $this->assertSame($token, $this->dispatchedEvents[0]->token);
+
+        $this->em->flush();
+
+        $this->assertSame(1, $this->countTokensInDatabase());
+        $this->assertGreaterThan(0, $token->getId());
+        $this->assertSame($token->getId(), $this->manager->get($token->getToken(), 'invitation')->getId());
+    }
+
+    public function testCreateWithoutFlushIsNotStoredIfTheCallerDoesNotFlush(): void
+    {
+        $this->manager->create('invitation', $this->user, '+1 day', flush: false);
+
+        $this->em->clear();
+
+        $this->assertSame(0, $this->countTokensInDatabase());
+    }
+
+    public function testBulkCreationWithASingleFlush(): void
+    {
+        $tokens = [];
+        for ($i = 0; $i < 50; ++$i) {
+            $tokens[] = $this->manager->create('invitation', $this->user, '+1 day', flush: false);
+        }
+
+        $this->assertSame(0, $this->countTokensInDatabase());
+
+        $this->em->flush();
+
+        $this->assertSame(50, $this->countTokensInDatabase());
+        $this->assertCount(50, array_unique(array_map(static fn ($t): string => $t->getToken(), $tokens)));
+        $this->assertCount(50, $this->dispatchedEvents);
+    }
+
+    public function testRevokeWithoutFlushIsOnlyAppliedInMemory(): void
+    {
+        $token = $this->manager->create('password_reset', $this->user, '+1 hour', true);
+
+        $this->manager->revoke($token->getToken(), flush: false);
+
+        $this->assertTrue($token->isRevoked());
+        $this->assertSame(0, $this->countTokensInDatabase('revoked_at IS NOT NULL'));
+
+        $event = end($this->dispatchedEvents);
+        $this->assertInstanceOf(TokenRevokedEvent::class, $event);
+
+        $this->em->flush();
+
+        $this->assertSame(1, $this->countTokensInDatabase('revoked_at IS NOT NULL'));
+    }
+
+    public function testConsumeWithoutFlushIsStillWrittenImmediately(): void
+    {
+        $token = $this->manager->create('email_verify', $this->user, '+1 hour', true);
+
+        $this->manager->consume($token->getToken(), 'email_verify', flush: false);
+
+        $this->assertSame(1, $this->countTokensInDatabase('consumed_at IS NOT NULL'));
+    }
+
+    public function testConsumeDoesNotFlushPendingChanges(): void
+    {
+        $token = $this->manager->create('email_verify', $this->user, '+1 hour', true);
+        $this->manager->create('invitation', $this->user, '+1 day', flush: false);
+
+        $this->manager->consume($token);
+
+        $this->assertSame(1, $this->countTokensInDatabase());
+    }
 }

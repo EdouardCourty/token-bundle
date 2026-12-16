@@ -48,6 +48,11 @@ final class TokenManager
      * $expiresIn is either a relative date string (e.g. "+1 hour"), resolved against the clock,
      * or an absolute expiry date, which must be in the future.
      *
+     * With $flush = false the token is only persisted: the caller is responsible for flushing
+     * (e.g. once per batch for bulk creation, or as part of a larger unit of work). The
+     * TokenCreatedEvent is dispatched right after persist(), before the token is written to the
+     * database: its id is not assigned yet, and it will never be stored if the caller does not flush.
+     *
      * @param array<string, mixed>|null $payload
      *
      * @throws \InvalidArgumentException if the options are inconsistent or the absolute expiry date is not in the future
@@ -59,6 +64,7 @@ final class TokenManager
         bool $singleUse = false,
         ?int $maxUses = null,
         ?array $payload = null,
+        bool $flush = true,
     ): Token {
         if ($maxUses !== null && $maxUses < 1) {
             throw new \InvalidArgumentException(\sprintf('maxUses must be at least 1, got %d.', $maxUses));
@@ -97,7 +103,10 @@ final class TokenManager
         );
 
         $this->em->persist($token);
-        $this->em->flush();
+
+        if ($flush) {
+            $this->em->flush();
+        }
 
         $this->eventDispatcher->dispatch(new TokenCreatedEvent($token));
 
@@ -153,7 +162,21 @@ final class TokenManager
         }
     }
 
-    public function consume(string|Token $tokenOrString, ?string $type = null): Token
+    /**
+     * Validates and consumes a token.
+     *
+     * Consumption is always written immediately through atomic DQL UPDATEs (race-safe), whatever
+     * the value of $flush: it can neither be deferred nor discarded by not flushing. $flush only
+     * governs a trailing EntityManager flush; consume() performs none today, so the flag is
+     * accepted for consistency with create() and revoke() and has no effect.
+     *
+     * @throws TokenNotFoundException        if the token does not exist or the type does not match
+     * @throws TokenRevokedException         if the token has been revoked
+     * @throws TokenExpiredException         if the token has expired
+     * @throws TokenAlreadyConsumedException if the token has already been consumed
+     * @throws TokenMaxUsesReachedException  if the token has reached its maximum number of uses
+     */
+    public function consume(string|Token $tokenOrString, ?string $type = null, bool $flush = true): Token
     {
         $now = $this->now();
 
@@ -209,7 +232,15 @@ final class TokenManager
         return $token;
     }
 
-    public function revoke(string $tokenString): void
+    /**
+     * Revokes a single token. Revoking an already revoked token is a no-op.
+     *
+     * With $flush = false the revocation is only applied to the managed entity: the caller is
+     * responsible for flushing. The TokenRevokedEvent is dispatched right away in both cases.
+     *
+     * @throws TokenNotFoundException if the token does not exist
+     */
+    public function revoke(string $tokenString, bool $flush = true): void
     {
         $token = $this->tokenRepository->findByTokenString($tokenString);
 
@@ -222,13 +253,18 @@ final class TokenManager
         }
 
         $token->markRevoked($this->now());
-        $this->em->flush();
+
+        if ($flush) {
+            $this->em->flush();
+        }
 
         $this->eventDispatcher->dispatch(new TokenRevokedEvent($token));
     }
 
     /**
      * Revokes all matching tokens via a bulk DQL UPDATE for performance.
+     * The UPDATE is executed immediately (there is no $flush option) and does not refresh
+     * Token entities already loaded in the EntityManager.
      * Note: no TokenRevokedEvent is dispatched for bulk revocations.
      */
     public function revokeAll(TokenSubjectInterface $subject, ?string $type = null): int
